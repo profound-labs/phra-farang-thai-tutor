@@ -12,6 +12,7 @@ from phra_farang_thai_tutor.config import Config
 from phra_farang_thai_tutor.llm import LLMError
 from phra_farang_thai_tutor.models import Suggestion, TurnResult
 from phra_farang_thai_tutor.session import make_turn
+from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON
 from phra_farang_thai_tutor.tts import (
     TTSDependencyError,
     default_voice,
@@ -358,3 +359,122 @@ def test_turn_reply_text_finds_the_assistant_turn():
     assert turn_reply_text(turns, None) == ""
     assert turn_reply_text([], 0) == ""
     assert turn_reply_text(turns, -1) == "ดีครับ"
+
+
+# --- speech input --------------------------------------------------------------------
+
+
+
+
+class FakeTranscriber:
+    def __init__(self, response: str | Exception = "ผมสบายดี"):
+        self.response = response
+        self.calls: list[tuple] = []
+
+    def __call__(self, audio_path, key):
+        self.calls.append((audio_path, key))
+        if isinstance(self.response, Exception):
+            raise self.response
+        return self.response
+
+
+def _audio_handlers(tmp_data_dir, storage, llm, transcriber=None, **keys):
+    return PracticeHandlers(
+        _config(tmp_data_dir, **keys), storage, llm=llm,
+        transcriber=transcriber or FakeTranscriber(),
+    )
+
+
+def test_asr_options_follow_provider_and_keys(tmp_data_dir, seeded):
+    h = _audio_handlers(tmp_data_dir, seeded, FakeLLM(), typhoon=None)
+    assert h.asr_options("gemini") == ([ASR_GEMINI, ASR_TYPHOON], ASR_GEMINI, True, "")
+    choices, default, enabled, reason = h.asr_options("typhoon")
+    assert (choices, default, enabled) == ([ASR_TYPHOON], ASR_TYPHOON, False)
+    assert "Typhoon API key" in reason
+    assert h.asr_status(ASR_TYPHOON)[0] is False
+
+
+def test_send_audio_shows_spoken_turn(tmp_data_dir, seeded):
+    h = _audio_handlers(tmp_data_dir, seeded, FakeLLM(_result("สวัสดี"), _result("ดี")))
+    state = _new(h, seeded).state
+    out = h.send_audio("/tmp/rec.wav", state, ASR_TYPHOON, "gemini", "m", text="draft")
+    assert out.ok
+    assert out.text == "draft"  # typed text is left alone
+    assert [m["role"] for m in out.chat] == ["assistant", "user", "assistant"]
+    assert "🎤" in out.chat[1]["content"] and "ผมสบายดี" in out.chat[1]["content"]
+
+
+def test_send_audio_without_recording(tmp_data_dir, seeded):
+    h = _audio_handlers(tmp_data_dir, seeded, FakeLLM(_result("สวัสดี")))
+    state = _new(h, seeded).state
+    out = h.send_audio(None, state, ASR_GEMINI, "gemini", "m")
+    assert "Record something first" in out.error
+
+
+def test_send_audio_refused_when_method_has_no_key(tmp_data_dir, seeded):
+    transcriber = FakeTranscriber()
+    h = _audio_handlers(
+        tmp_data_dir, seeded, FakeLLM(_result("สวัสดี")), transcriber, typhoon=None
+    )
+    state = _new(h, seeded).state
+    out = h.send_audio("/tmp/rec.wav", state, ASR_TYPHOON, "gemini", "m")
+    assert "Typhoon API key" in out.error
+    assert transcriber.calls == []
+
+
+def test_send_audio_failed_reply_puts_transcript_in_text_box(tmp_data_dir, seeded):
+    err = LLMError(kind="rate_limit", user_message="Quota.")
+    h = _audio_handlers(tmp_data_dir, seeded, FakeLLM(_result("สวัสดี"), err, _result("ดี")))
+    state = _new(h, seeded).state
+    out = h.send_audio("/tmp/rec.wav", state, ASR_TYPHOON, "gemini", "m", text="")
+    assert not out.ok
+    assert out.text == "ผมสบายดี"
+    assert "click Send" in out.error
+    # Sending the transcript retries the stored message instead of storing it again.
+    out = h.send(out.text, out.state, "gemini", "m")
+    assert out.ok
+    assert [m["role"] for m in out.chat] == ["assistant", "user", "assistant"]
+
+
+def test_send_audio_transcription_error_keeps_text(tmp_data_dir, seeded):
+    err = LLMError(kind="network", user_message="No network.")
+    h = _audio_handlers(
+        tmp_data_dir, seeded, FakeLLM(_result("สวัสดี")), FakeTranscriber(err)
+    )
+    state = _new(h, seeded).state
+    out = h.send_audio("/tmp/rec.wav", state, ASR_TYPHOON, "gemini", "m", text="draft")
+    assert out.text == "draft"
+    assert "No network." in out.error
+    assert "click Send" not in out.error
+
+
+def test_practice_tab_has_microphone(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    tab = build_ui(_config(tmp_data_dir), storage=seeded).practice  # type: ignore[attr-defined]
+    assert tab.asr_method.value == ASR_GEMINI
+    assert tab.mic.interactive is True
+    assert tab.mic.sources == ["microphone"]
+
+
+def test_microphone_disabled_without_the_method_key(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    config = _config(tmp_data_dir, gemini=None, typhoon=None)
+    tab = build_ui(config, storage=seeded).practice  # type: ignore[attr-defined]
+    assert tab.mic.interactive is False
+
+
+def test_chat_messages_have_a_play_button(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui import build_ui
+    from phra_farang_thai_tutor.ui.practice import PLAY_FEEDBACK
+
+    tab = build_ui(_config(tmp_data_dir), storage=seeded).practice  # type: ignore[attr-defined]
+    assert list(tab.chatbot.feedback_options) == [PLAY_FEEDBACK]
+
+
+def test_send_recording_js_targets_the_microphone():
+    from phra_farang_thai_tutor.ui.practice import MIC_ELEM_ID, STOP_AND_DEFER_JS
+
+    assert f'"{MIC_ELEM_ID}"' in STOP_AND_DEFER_JS
+    assert "deferred" in STOP_AND_DEFER_JS

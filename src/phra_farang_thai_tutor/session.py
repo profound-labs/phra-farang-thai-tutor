@@ -1,7 +1,7 @@
 """Conversation state and the logic shared by the Practice and History tabs.
 
-The UI never calls the LLM directly. `start_conversation` and `send_text` build the system
-prompt, call `generate_turn`, store every message and update the `SessionState`. Keeping this
+The UI never calls the LLM directly. `start_conversation`, `send_text` and `send_audio` build
+the system prompt, call `generate_turn`, store every message and update the `SessionState`. Keeping this
 out of the UI makes it testable with a fake LLM and a temporary `Storage`.
 """
 
@@ -11,14 +11,23 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from phra_farang_thai_tutor import prompts
+from phra_farang_thai_tutor import prompts, settings
 from phra_farang_thai_tutor.llm import LLMError, generate_turn
 from phra_farang_thai_tutor.models import ChatMessage, TurnResult
+from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON, transcribe_typhoon
 
 if TYPE_CHECKING:
     from phra_farang_thai_tutor.storage import Storage
 
 TITLE_SEPARATOR = " — "
+
+# Sent with the recording when Gemini transcribes it (output_format.md explains the field).
+AUDIO_INSTRUCTION = (
+    "My reply is in the audio. Write what I said, in Thai script, into user_transcript, "
+    "base the corrections on that transcript, then reply."
+)
+# Stored when Gemini returned no transcript, so the spoken turn is never blank.
+NO_TRANSCRIPT = "(no transcript)"
 
 
 @dataclass
@@ -147,16 +156,7 @@ def start_conversation(
         state.turns.append(_error_turn(err))
         return state
 
-    message_id = storage.add_message(
-        conversation_id,
-        "assistant",
-        content_json=result.model_dump_json(),
-        provider=provider,
-        model=model,
-    )
-    state.turns.append(_assistant_turn(result, message_id))
-    state.history.append(ChatMessage(role="assistant", text=result.reply_thai))
-    state.last_turn = result
+    _store_reply(state, storage, result, provider, model)
     return state
 
 
@@ -201,19 +201,31 @@ def send_text(
         # instead of storing it a second time.
         history = list(state.history[:-1])
     else:
-        user_message_id = storage.add_message(
-            state.conversation_id,
-            "user",
-            user_text=text,
-            provider=provider,
-            model=model,
-        )
-        state.turns.append(make_turn("user", text=text, message_id=user_message_id))
+        _store_user_turn(state, storage, provider, model, text=text)
         # Send the history *before* this message; `user_text` carries the new message.
         # Appending it to `state.history` first means it survives a failed request.
         history = list(state.history)
         state.history.append(ChatMessage(role="user", text=text))
 
+    return _reply(state, storage, history, provider, model, keys, llm, user_text=text)
+
+
+def _reply(
+    state: SessionState,
+    storage: Storage,
+    history: list[ChatMessage],
+    provider: str,
+    model: str,
+    keys: dict[str, str | None],
+    llm: Any,
+    user_text: str | None = None,
+    audio_path: str | None = None,
+) -> SessionState:
+    """Call the LLM for the user turn already in `state` and store the reply.
+
+    A `bad_response` becomes an error turn; any other `LLMError` is re-raised.
+    """
+    assert state.conversation_id is not None
     # The provider can change mid-conversation; keep the conversation row in step.
     storage.update_conversation(state.conversation_id, provider=provider, model=model)
 
@@ -223,7 +235,8 @@ def send_text(
             model=model,
             system_prompt=_system_prompt(state, provider),
             history=history,
-            user_text=text,
+            user_text=user_text,
+            audio_path=audio_path,
             keys=keys,
         )
     except LLMError as err:
@@ -233,6 +246,14 @@ def send_text(
         state.last_turn = None
         return state
 
+    _store_reply(state, storage, result, provider, model)
+    return state
+
+
+def _store_reply(
+    state: SessionState, storage: Storage, result: TurnResult, provider: str, model: str
+) -> None:
+    assert state.conversation_id is not None
     message_id = storage.add_message(
         state.conversation_id,
         "assistant",
@@ -243,4 +264,94 @@ def send_text(
     state.turns.append(_assistant_turn(result, message_id))
     state.history.append(ChatMessage(role="assistant", text=result.reply_thai))
     state.last_turn = result
+
+
+def _store_user_turn(
+    state: SessionState,
+    storage: Storage,
+    provider: str,
+    model: str,
+    *,
+    text: str = "",
+    transcript: str = "",
+) -> dict[str, Any]:
+    """Store a user message and add its turn. A spoken turn has `transcript` set and no
+    `user_text` in the database; its turn `text` is the transcript."""
+    assert state.conversation_id is not None
+    message_id = storage.add_message(
+        state.conversation_id,
+        "user",
+        user_text=text or None,
+        transcript=transcript or None,
+        provider=provider,
+        model=model,
+    )
+    turn = make_turn("user", text=text or transcript, transcript=transcript,
+                     message_id=message_id)
+    state.turns.append(turn)
+    return turn
+
+
+def send_audio(
+    state: SessionState,
+    storage: Storage,
+    audio_path: str,
+    asr_method: str,
+    provider: str,
+    model: str,
+    keys: dict[str, str | None],
+    llm: Any = generate_turn,
+    transcriber: Any = transcribe_typhoon,
+) -> SessionState:
+    """Send a spoken message (PRD 4.6-33).
+
+    - **Typhoon ASR:** transcribe first, store the user message with its transcript, then
+      continue as for typed text. A transcription error is raised before anything is stored.
+    - **Gemini audio:** store the user message, send the recording to Gemini, then store the
+      transcript Gemini returns. If the request fails (other than a bad reply), the message
+      is removed again, so the user can resend the recording.
+
+    The recording itself is not kept (PRD 4.6-35).
+    """
+    if state.conversation_id is None:
+        raise ValueError("Start a conversation before sending a message.")
+    if not audio_path:
+        raise ValueError("There is no recording.")
+
+    if asr_method == ASR_TYPHOON:
+        transcript = transcriber(audio_path, keys.get("typhoon"))
+        _store_user_turn(state, storage, provider, model, transcript=transcript)
+        history = list(state.history)
+        # The transcript is the user's text from here on: a failed request can be retried
+        # by sending it as text (see `send_text`).
+        state.history.append(ChatMessage(role="user", text=transcript))
+        return _reply(state, storage, history, provider, model, keys, llm,
+                      user_text=transcript)
+
+    if asr_method != ASR_GEMINI:
+        raise ValueError(f"Unknown speech recognition method: {asr_method!r}")
+    if provider != settings.PROVIDER_GEMINI:
+        raise LLMError(
+            kind="unsupported",
+            user_message="Gemini audio works only with the Gemini provider. "
+            "Choose Typhoon ASR instead.",
+        )
+
+    turn = _store_user_turn(state, storage, provider, model)
+    history = list(state.history)
+    try:
+        _reply(state, storage, history, provider, model, keys, llm,
+               user_text=AUDIO_INSTRUCTION, audio_path=audio_path)
+    except LLMError:
+        storage.delete_message(turn["message_id"])
+        state.turns.remove(turn)
+        raise
+
+    transcript = (state.last_turn.user_transcript if state.last_turn else "").strip()
+    transcript = transcript or NO_TRANSCRIPT
+    storage.update_message_transcript(turn["message_id"], transcript)
+    turn["text"] = turn["transcript"] = transcript
+    # The user's turn goes into the history before the reply that `_reply` added.
+    reply_index = len(state.history) - (1 if state.last_turn else 0)
+    state.history.insert(reply_index, ChatMessage(role="user", text=transcript))
     return state

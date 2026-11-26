@@ -11,10 +11,14 @@ import pytest
 from phra_farang_thai_tutor import prompts
 from phra_farang_thai_tutor.llm import LLMError
 from phra_farang_thai_tutor.models import Correction, Suggestion, TurnResult
+from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON
 from phra_farang_thai_tutor.session import (
+    AUDIO_INSTRUCTION,
+    NO_TRANSCRIPT,
     SessionState,
     conversation_title,
     make_turn,
+    send_audio,
     send_text,
     start_conversation,
 )
@@ -342,3 +346,144 @@ def test_sending_different_text_after_failure_stores_a_new_message(storage, conv
 
     roles = [m["role"] for m in storage.list_messages(state.conversation_id)]
     assert roles == ["assistant", "user", "user", "assistant"]
+
+
+# --- spoken input (send_audio) -------------------------------------------------------
+
+KEYS = {"gemini": "fake-key", "typhoon": "t-key"}
+
+
+class FakeTranscriber:
+    def __init__(self, response: str | Exception = "ผมสบายดีครับ"):
+        self.response = response
+        self.calls: list[tuple] = []
+
+    def __call__(self, audio_path, key):
+        self.calls.append((audio_path, key))
+        if isinstance(self.response, Exception):
+            raise self.response
+        return self.response
+
+
+def _audio(state, storage, llm, method, transcriber=None, provider="gemini"):
+    return send_audio(
+        state, storage, "/tmp/rec.wav", method, provider, "some-model", KEYS,
+        llm=llm, transcriber=transcriber or FakeTranscriber(),
+    )
+
+
+def _messages(storage, state):
+    return storage.list_messages(state.conversation_id)
+
+
+def test_typhoon_asr_stores_transcript_and_sends_it_as_text(storage, conv_type):
+    correction = Correction(
+        original="ครับ", corrected_thai="เจริญพร", corrected_romanisation="jàroen phaun",
+        explanation_english="Register: a monk says เจริญพร.",
+    )
+    llm = FakeLLM(_result("สวัสดี"), _result("ดีมาก", corrections=[correction]))
+    transcriber = FakeTranscriber("ผมสบายดีครับ")
+    state = _start(storage, conv_type, llm)
+    state = _audio(state, storage, llm, ASR_TYPHOON, transcriber, provider="typhoon")
+
+    assert transcriber.calls == [("/tmp/rec.wav", "t-key")]
+    # Corrections refer to the transcript: the LLM is given the transcript as text.
+    call = llm.calls[-1]
+    assert call["user_text"] == "ผมสบายดีครับ"
+    assert call["audio_path"] is None
+    assert state.last_turn.corrections[0].original == "ครับ"
+
+    user_turn = state.turns[1]
+    assert user_turn["role"] == "user"
+    assert user_turn["transcript"] == user_turn["text"] == "ผมสบายดีครับ"
+    user_row = _messages(storage, state)[1]
+    assert user_row["transcript"] == "ผมสบายดีครับ"
+    assert user_row["user_text"] is None
+    assert [m.role for m in state.history] == ["assistant", "user", "assistant"]
+    assert state.history[1].text == "ผมสบายดีครับ"
+
+
+def test_typhoon_asr_failure_stores_nothing(storage, conv_type):
+    llm = FakeLLM(_result("สวัสดี"))
+    state = _start(storage, conv_type, llm)
+    err = LLMError(kind="network", user_message="No network.")
+    with pytest.raises(LLMError):
+        _audio(state, storage, llm, ASR_TYPHOON, FakeTranscriber(err))
+    assert len(_messages(storage, state)) == 1
+    assert len(state.turns) == 1
+
+
+def test_typhoon_asr_llm_failure_can_be_retried_as_text(storage, conv_type):
+    err = LLMError(kind="rate_limit", user_message="Slow down.")
+    llm = FakeLLM(_result("สวัสดี"), err, _result("ดี"))
+    state = _start(storage, conv_type, llm)
+    with pytest.raises(LLMError):
+        _audio(state, storage, llm, ASR_TYPHOON)
+    # The transcript is kept as an unanswered user turn; sending it as text retries it.
+    state = send_text(state, storage, "ผมสบายดีครับ", "gemini", "m", KEYS, llm=llm)
+    rows = _messages(storage, state)
+    assert [r["role"] for r in rows] == ["assistant", "user", "assistant"]
+
+
+def test_gemini_audio_sends_recording_and_stores_returned_transcript(storage, conv_type):
+    llm = FakeLLM(_result("สวัสดี"), _result("ดีมาก", user_transcript="ผมสบายดี"))
+    state = _start(storage, conv_type, llm)
+    state = _audio(state, storage, llm, ASR_GEMINI)
+
+    call = llm.calls[-1]
+    assert call["audio_path"] == "/tmp/rec.wav"
+    assert call["user_text"] == AUDIO_INSTRUCTION
+    assert call["history"] == state.history[:1]
+
+    user_turn = state.turns[1]
+    assert user_turn["transcript"] == user_turn["text"] == "ผมสบายดี"
+    rows = _messages(storage, state)
+    assert [r["role"] for r in rows] == ["assistant", "user", "assistant"]
+    assert rows[1]["transcript"] == "ผมสบายดี"
+    assert [(m.role, m.text) for m in state.history] == [
+        ("assistant", "สวัสดี"), ("user", "ผมสบายดี"), ("assistant", "ดีมาก"),
+    ]
+
+
+def test_gemini_audio_without_transcript_is_marked(storage, conv_type):
+    llm = FakeLLM(_result("สวัสดี"), _result("ดีมาก"))
+    state = _start(storage, conv_type, llm)
+    state = _audio(state, storage, llm, ASR_GEMINI)
+    assert state.turns[1]["transcript"] == NO_TRANSCRIPT
+    assert _messages(storage, state)[1]["transcript"] == NO_TRANSCRIPT
+
+
+def test_gemini_audio_failure_removes_the_user_message(storage, conv_type):
+    err = LLMError(kind="rate_limit", user_message="Quota.")
+    llm = FakeLLM(_result("สวัสดี"), err)
+    state = _start(storage, conv_type, llm)
+    with pytest.raises(LLMError):
+        _audio(state, storage, llm, ASR_GEMINI)
+    assert len(_messages(storage, state)) == 1
+    assert len(state.turns) == 1
+    assert len(state.history) == 1
+
+
+def test_gemini_audio_bad_response_keeps_user_turn_and_error(storage, conv_type):
+    err = LLMError(kind="bad_response", user_message="Bad JSON.", raw_text="oops")
+    llm = FakeLLM(_result("สวัสดี"), err)
+    state = _start(storage, conv_type, llm)
+    state = _audio(state, storage, llm, ASR_GEMINI)
+    assert [t["role"] for t in state.turns] == ["assistant", "user", "assistant"]
+    assert state.turns[1]["transcript"] == NO_TRANSCRIPT
+    assert state.turns[2]["raw_text"] == "oops"
+    assert [m.role for m in state.history] == ["assistant", "user"]
+
+
+def test_gemini_audio_with_typhoon_provider_is_refused(storage, conv_type):
+    llm = FakeLLM(_result("สวัสดี"))
+    state = _start(storage, conv_type, llm)
+    with pytest.raises(LLMError) as exc_info:
+        _audio(state, storage, llm, ASR_GEMINI, provider="typhoon")
+    assert exc_info.value.kind == "unsupported"
+    assert len(_messages(storage, state)) == 1
+
+
+def test_send_audio_needs_a_conversation(storage):
+    with pytest.raises(ValueError):
+        send_audio(SessionState(), storage, "/tmp/x.wav", ASR_GEMINI, "gemini", "m", KEYS)

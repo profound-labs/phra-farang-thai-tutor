@@ -154,3 +154,33 @@
   font-family: ui-monospace, monospace;
   font-size: 0.85em;
 }
+
+/* The settings column collapses with the "☰ Settings" button (TOGGLE_SETTINGS_JS). */
+#pftt-practice-row.settings-collapsed > .practice-settings {
+  display: none !important;
+}
+
+.settings-toggle {
+  align-self: flex-start;
+  width: auto !important;
+  flex-grow: 0 !important;
+}
+
+/* The Chatbot's per-message "Like" feedback button is used as a play button: hide the
+   thumbs-up icon and show ▶ instead, in the same colour whether or not it was clicked. */
+.practice-chat button[aria-label="Like"],
+.practice-chat button[aria-label="Liked"] {
+  color: var(--block-label-text-color) !important;
+}
+
+.practice-chat button[aria-label="Like"] svg,
+.practice-chat button[aria-label="Liked"] svg {
+  display: none;
+}
+
+.practice-chat button[aria-label="Like"]::before,
+.practice-chat button[aria-label="Liked"]::before {
+  content: "▶";
+  font-size: 1.05em;
+  line-height: 1;
+}

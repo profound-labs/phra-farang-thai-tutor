@@ -16,7 +16,18 @@ import gradio as gr
 
 from phra_farang_thai_tutor import prompts, settings
 from phra_farang_thai_tutor.llm import LLMError, friendly_error, generate_turn
-from phra_farang_thai_tutor.session import SessionState, send_text, start_conversation
+from phra_farang_thai_tutor.session import (
+    SessionState,
+    has_unanswered_user_turn,
+    send_audio,
+    send_text,
+    start_conversation,
+)
+from phra_farang_thai_tutor.speech import (
+    allowed_asr_methods,
+    asr_method_status,
+    transcribe_typhoon,
+)
 from phra_farang_thai_tutor.tts import (
     TTSDependencyError,
     default_voice,
@@ -35,6 +46,44 @@ if TYPE_CHECKING:
     from phra_farang_thai_tutor.tts import TTSManager
 
 NO_KEY_SUFFIX = " (no API key)"
+
+MIC_ELEM_ID = "pftt-mic"
+PRACTICE_ROW_ID = "pftt-practice-row"
+
+# "Send recording" while the microphone is still recording: stop it and send once the
+# recording is uploaded. The recorder fires `stop_recording` after the upload, so the click
+# itself does nothing (its last input, the flag, is set to "deferred") and the
+# `stop_recording` handler sends. Both handlers get the flag as their last input.
+STOP_AND_DEFER_JS = f"""
+(...args) => {{
+  const root = document.getElementById("{MIC_ELEM_ID}");
+  const stop = root && [...root.querySelectorAll("button")].find(
+    (b) => /stop-button/.test(b.className) && b.offsetParent !== null);
+  if (stop) {{
+    window.pfttSendAfterStop = true;
+    stop.click();
+    args[args.length - 1] = "deferred";
+  }} else {{
+    args[args.length - 1] = "";
+  }}
+  return args;
+}}
+"""
+SEND_IF_DEFERRED_JS = """
+(...args) => {
+  const send = window.pfttSendAfterStop === true;
+  window.pfttSendAfterStop = false;
+  args[args.length - 1] = send ? "send" : "";
+  return args;
+}
+"""
+TOGGLE_SETTINGS_JS = f"""
+() => {{
+  document.getElementById("{PRACTICE_ROW_ID}")?.classList.toggle("settings-collapsed");
+}}
+"""
+# The Chatbot's per-message feedback button, restyled as a play button (see styles.css).
+PLAY_FEEDBACK = "Like"
 
 logger = logging.getLogger(__name__)
 
@@ -123,11 +172,13 @@ class PracticeHandlers:
         storage: Storage,
         llm: Any = generate_turn,
         tts: TTSManager | None = None,
+        transcriber: Any = transcribe_typhoon,
     ):
         self.config = config
         self.storage = storage
         self.llm = llm
         self.tts = tts
+        self.transcriber = transcriber
 
     # -- text-to-speech --
 
@@ -178,6 +229,24 @@ class PracticeHandlers:
             error = self.no_key_message(provider)
             provider = previous
         return provider, model_choices(provider), default_model(provider), error
+
+    # -- speech recognition --
+
+    def asr_options(self, provider: str) -> tuple[list[str], str, bool, str]:
+        """`(choices, default, mic_enabled, reason)` for the provider (PRD 4.6-33)."""
+        return allowed_asr_methods(
+            provider,
+            self.has_key(settings.PROVIDER_GEMINI),
+            self.has_key(settings.PROVIDER_TYPHOON),
+        )
+
+    def asr_status(self, method: str) -> tuple[bool, str]:
+        """`(mic_enabled, reason)` for a speech-recognition method."""
+        return asr_method_status(
+            method,
+            self.has_key(settings.PROVIDER_GEMINI),
+            self.has_key(settings.PROVIDER_TYPHOON),
+        )
 
     # -- conversation --
 
@@ -249,6 +318,56 @@ class PracticeHandlers:
             return kept(self._llm_error(err, provider))
         return TurnOutput(current, render_chat(current.turns, show_rom, show_en), "")
 
+    def send_audio(
+        self,
+        audio_path: str | None,
+        state: SessionState | None,
+        asr_method: str,
+        provider: str,
+        model: str,
+        show_rom: bool = True,
+        show_en: bool = True,
+        text: str = "",
+    ) -> TurnOutput:
+        """Send a recording. The typed text is left as it is.
+
+        If the transcript was stored but the reply failed (Typhoon ASR), the transcript is
+        put in the text box, so Send retries it without recording again.
+        """
+        current = state or SessionState()
+
+        def kept(error: str = "", new_text: str = text) -> TurnOutput:
+            return TurnOutput(
+                current, render_chat(current.turns, show_rom, show_en), new_text, error
+            )
+
+        if not audio_path:
+            return kept("Record something first: click the microphone, speak, then stop.")
+        if current.conversation_id is None:
+            return kept("Click “New conversation” first.")
+        if not self.has_key(provider):
+            return kept(self.no_key_message(provider))
+        enabled, reason = self.asr_status(asr_method)
+        if not enabled:
+            return kept(reason)
+
+        turns_before = len(current.turns)
+        try:
+            current = send_audio(
+                current, self.storage, audio_path, asr_method, provider, model,
+                self.config.keys, llm=self.llm, transcriber=self.transcriber,
+            )
+        except LLMError as err:
+            error = self._llm_error(err, provider)
+            if len(current.turns) > turns_before and has_unanswered_user_turn(current):
+                error += (
+                    "\n\nYour words were transcribed and are in the text box: "
+                    "click Send to try again."
+                )
+                return kept(error, current.turns[-1].get("text") or text)
+            return kept(error)
+        return TurnOutput(current, render_chat(current.turns, show_rom, show_en), text)
+
 
 # --- layout --------------------------------------------------------------------------
 
@@ -274,6 +393,8 @@ class PracticeTab:
     speed: Any
     autoplay: Any
     now_playing: Any
+    asr_method: Any
+    mic: Any
     handlers: PracticeHandlers
 
 
@@ -340,13 +461,19 @@ def build_practice_tab(
         audio, error = speak_and_play(text, model, voice_value, speed_value)
         return audio, *show_error(error)
 
-    with gr.Row(equal_height=False):
+    with gr.Row(equal_height=False, elem_id=PRACTICE_ROW_ID):
         with gr.Column(scale=1, min_width=240, elem_classes=["practice-settings"]):
             provider = gr.Dropdown(
                 provider_choices(config), value=provider0, label="LLM provider"
             )
             model = gr.Dropdown(
                 model_choices(provider0), value=default_model(provider0), label="Model"
+            )
+            asr_choices0, asr_default0, mic_enabled0, mic_reason0 = handlers.asr_options(
+                provider0
+            )
+            asr_method = gr.Dropdown(
+                asr_choices0, value=asr_default0, label="Speech recognition"
             )
             conv_type = gr.Dropdown(
                 type_choices,
@@ -391,13 +518,18 @@ def build_practice_tab(
             show_rom = gr.Checkbox(value=True, label="Show romanisation")
             show_en = gr.Checkbox(value=True, label="Show English")
 
-        with gr.Column(scale=3, min_width=320):
+        with gr.Column(scale=3, min_width=320, elem_classes=["practice-main"]):
+            settings_btn = gr.Button(
+                "☰ Settings", size="sm", elem_classes=["settings-toggle"]
+            )
             chatbot = gr.Chatbot(
                 label="Conversation",
-                height=480,
+                height=520,
                 elem_classes=["practice-chat"],
                 placeholder="Choose the settings and click **New conversation**. "
                 "The AI will speak first.",
+                # One feedback button per AI message, shown as ▶ (play).
+                feedback_options=(PLAY_FEEDBACK,),
                 **_chatbot_kwargs(gr),
             )
             # Errors stay here until closed, so they can be read and copied.
@@ -421,8 +553,34 @@ def build_practice_tab(
                     min_width=200,
                 )
                 send_btn = gr.Button("Send", variant="primary", scale=1, min_width=80)
+            with gr.Row(equal_height=True, elem_classes=["mic-row"]):
+                # The microphone needs localhost or HTTPS (on Colab, the share link).
+                mic = gr.Audio(
+                    elem_id=MIC_ELEM_ID,
+                    sources=["microphone"],
+                    type="filepath",
+                    format="wav",
+                    label="Speak Thai",
+                    interactive=mic_enabled0,
+                    scale=5,
+                    min_width=200,
+                )
+                send_rec_btn = gr.Button(
+                    "Send recording",
+                    variant="primary",
+                    interactive=mic_enabled0,
+                    scale=1,
+                    min_width=80,
+                )
+            mic_note = gr.Markdown(
+                mic_reason0, visible=bool(mic_reason0), elem_classes=["tts-note"]
+            )
             new_btn = gr.Button("New conversation")
+            # Set by STOP_AND_DEFER_JS / SEND_IF_DEFERRED_JS; never shown.
+            rec_flag = gr.Textbox(visible=False)
 
+        # The latest turn's corrections, suggestions and keywords, beside the chat.
+        with gr.Column(scale=2, min_width=280, elem_classes=["latest-turn"]):
             # One player for every phrase: the new reply (autoplay), suggestions and
             # corrections. `autoplay` is always on so a play button starts at once; the
             # Autoplay checkbox decides whether a new reply is sent here automatically.
@@ -433,7 +591,7 @@ def build_practice_tab(
                 elem_classes=["now-playing"],
             )
 
-            with gr.Column(elem_classes=["latest-turn"]):
+            with gr.Column():
 
                 @gr.render(inputs=[state, version, show_rom, show_en])
                 def latest_turn_panel(
@@ -504,25 +662,48 @@ def build_practice_tab(
 
     # -- events --
 
+    settings_btn.click(None, js=TOGGLE_SETTINGS_JS, queue=False)
+
     close_error_btn.click(
         lambda: (gr.update(visible=False), gr.update(value="")),
         outputs=error_outputs,
         queue=False,
     )
 
+    def mic_updates(enabled: bool, reason: str) -> tuple[Any, Any, Any]:
+        """Updates for `[mic, send_rec_btn, mic_note]`."""
+        return (
+            gr.update(interactive=enabled),
+            gr.update(interactive=enabled),
+            gr.update(value=reason, visible=bool(reason)),
+        )
+
+    mic_outputs = [mic, send_rec_btn, mic_note]
+
     def on_provider(new: str, previous: str):
         chosen, models, model_value, error = handlers.select_provider(new, previous)
+        choices, default, enabled, reason = handlers.asr_options(chosen)
         return (
             gr.update(value=chosen),
             gr.update(choices=models, value=model_value),
             chosen,
+            gr.update(choices=choices, value=default),
+            *mic_updates(enabled, reason),
             *show_error(error),
         )
 
     provider.input(
         on_provider,
         inputs=[provider, previous_provider],
-        outputs=[provider, model, previous_provider, *error_outputs],
+        outputs=[provider, model, previous_provider, asr_method, *mic_outputs,
+                 *error_outputs],
+        queue=False,
+    )
+
+    asr_method.input(
+        lambda method: mic_updates(*handlers.asr_status(method)),
+        inputs=[asr_method],
+        outputs=mic_outputs,
         queue=False,
     )
 
@@ -581,6 +762,55 @@ def build_practice_tab(
     send_btn.click(on_send, inputs=send_inputs, outputs=send_outputs)
     text.submit(on_send, inputs=send_inputs, outputs=send_outputs)
 
+    def on_send_audio(
+        audio_path, session, method, prov, mdl, ver, rom, en, txt,
+        auto, tts_model_name, voice_value, speed_value,
+    ):
+        out = handlers.send_audio(audio_path, session, method, prov, mdl, rom, en, txt)
+        audio, tts_error = gr.update(), ""
+        if out.ok and auto and out.state.last_turn is not None:
+            audio, tts_error = speak_and_play(
+                out.state.last_turn.reply_thai, tts_model_name, voice_value, speed_value
+            )
+        # Clear the recording once it was sent; keep it on failure so it can be resent.
+        mic_value = None if out.ok else gr.update()
+        return out.state, out.chat, out.text, ver + 1, *show_error(
+            out.error or tts_error
+        ), audio, mic_value
+
+    send_audio_inputs = [
+        mic, state, asr_method, provider, model, version, show_rom, show_en, text,
+        autoplay, tts_model, voice, speed, rec_flag,
+    ]
+    send_audio_outputs = [state, chatbot, text, version, *error_outputs, now_playing, mic]
+
+    def nothing(ver):
+        return gr.update(), gr.update(), gr.update(), ver, gr.update(), gr.update(), \
+            gr.update(), gr.update()
+
+    def on_send_recording(*args):
+        """The button: sends now, unless it had to stop a recording first."""
+        *inputs, flag = args
+        if flag == "deferred":
+            return nothing(inputs[5])
+        return on_send_audio(*inputs)
+
+    def on_stop_recording(*args):
+        """Recording stopped: send it if the button asked for that."""
+        *inputs, flag = args
+        if flag != "send":
+            return nothing(inputs[5])
+        return on_send_audio(*inputs)
+
+    send_rec_btn.click(
+        on_send_recording, inputs=send_audio_inputs, outputs=send_audio_outputs,
+        js=STOP_AND_DEFER_JS,
+    )
+    mic.stop_recording(
+        on_stop_recording, inputs=send_audio_inputs, outputs=send_audio_outputs,
+        js=SEND_IF_DEFERRED_JS,
+    )
+
     def on_chat_select(session, model, voice_value, speed_value, evt: gr.SelectData):
         """Click an AI message in the chat to hear that turn again."""
         text_to_play = turn_reply_text(session.turns if session else [], evt.index)
@@ -591,6 +821,20 @@ def build_practice_tab(
 
     chatbot.select(
         on_chat_select,
+        inputs=[state, tts_model, voice, speed],
+        outputs=[now_playing, *error_outputs],
+    )
+
+    def on_play_message(session, model, voice_value, speed_value, evt: gr.LikeData):
+        """The ▶ button on a message (the restyled feedback button)."""
+        text_to_play = turn_reply_text(session.turns if session else [], evt.index)
+        if not text_to_play:
+            return gr.update(), *show_error("")
+        audio, error = speak_and_play(text_to_play, model, voice_value, speed_value)
+        return audio, *show_error(error)
+
+    chatbot.like(
+        on_play_message,
         inputs=[state, tts_model, voice, speed],
         outputs=[now_playing, *error_outputs],
     )
@@ -608,5 +852,5 @@ def build_practice_tab(
         partner=partner, level=level, provider=provider, model=model,
         show_rom=show_rom, show_en=show_en, tts_model=tts_model, tts_note=tts_note,
         voice=voice, speed=speed, autoplay=autoplay, now_playing=now_playing,
-        handlers=handlers,
+        asr_method=asr_method, mic=mic, handlers=handlers,
     )

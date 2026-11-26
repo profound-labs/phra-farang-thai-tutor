@@ -98,6 +98,21 @@ def test_user_text_is_escaped():
     assert "&lt;script&gt;bad&lt;/script&gt;" in out
 
 
+def test_spoken_user_turn_has_microphone_and_transcript():
+    out = render_turn_html(make_turn("user", text="ผมสบายดี", transcript="ผมสบายดี"))
+    assert out.count("🎤") == 1
+    assert "ผมสบายดี" in out
+
+
+def test_typed_user_turn_has_no_microphone():
+    assert "🎤" not in render_turn_html(make_turn("user", text="สวัสดี"))
+
+
+def test_spoken_transcript_is_escaped():
+    out = render_turn_html(make_turn("user", transcript="<b>x</b>"))
+    assert "<b>" not in out and "&lt;b&gt;x&lt;/b&gt;" in out
+
+
 # --- corrections and the register label ----------------------------------------------
 
 

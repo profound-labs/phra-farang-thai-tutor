@@ -13,6 +13,9 @@ from typing import Any
 from phra_farang_thai_tutor.models import Correction, Keyword, Suggestion, TurnResult
 
 
+SPOKEN_MARK = "🎤"
+
+
 def _escape(value: str | None) -> str:
     return html.escape(value or "")
 
@@ -68,6 +71,13 @@ def render_turn_html(
     is off; corrections follow the same rule for their romanisation and explanation.
     """
     if turn.get("role") == "user":
+        transcript = turn.get("transcript")
+        if transcript:
+            # A spoken turn: show what was heard, marked with a microphone.
+            return (
+                f'<div class="thai"><span class="spoken" title="Spoken">{SPOKEN_MARK}</span> '
+                f"{_escape(transcript)}</div>"
+            )
         return f'<div class="thai">{_escape(turn.get("text"))}</div>'
 
     result = turn.get("result")

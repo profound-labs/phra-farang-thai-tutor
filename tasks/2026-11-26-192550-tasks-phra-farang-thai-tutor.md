@@ -330,11 +330,11 @@ Update the file after completing each sub-task, not just after completing an ent
   - the `asr_method` dropdown, linked to `provider.change`
   - spoken turns are shown as `🎤 {transcript}`
 
-- [ ] 7.1 Write `speech.py`, with `tests/test_speech.py`: every provider × key combination in `allowed_asr_methods`; `transcribe_typhoon` call arguments with a fake client; error mapping.
-- [ ] 7.2 Write `session.send_audio` for both methods, with tests: the transcript is stored and shown on the user turn; corrections refer to the transcript.
-- [ ] 7.3 Add the microphone, Send recording and `asr_method` to `ui/practice.py`, with the enable/disable rules.
-- [ ] 7.4 Update `ui/render.py` to show the 🎤 prefix for spoken turns, with a test.
-- [ ] 7.5 Manual check (the microphone needs localhost or HTTPS; on Colab, use the share link): Gemini + Gemini audio, Gemini + Typhoon ASR, Typhoon + Typhoon ASR.
+- [x] 7.1 Write `speech.py`, with `tests/test_speech.py`: every provider × key combination in `allowed_asr_methods`; `transcribe_typhoon` call arguments with a fake client; error mapping.
+- [x] 7.2 Write `session.send_audio` for both methods, with tests: the transcript is stored and shown on the user turn; corrections refer to the transcript.
+- [x] 7.3 Add the microphone, Send recording and `asr_method` to `ui/practice.py`, with the enable/disable rules.
+- [x] 7.4 Update `ui/render.py` to show the 🎤 prefix for spoken turns, with a test.
+- [ ] 7.5 **Deferred** (the API side was checked with a TTS recording for all three combinations). Manual check (the microphone needs localhost or HTTPS; on Colab, use the share link): Gemini + Gemini audio, Gemini + Typhoon ASR, Typhoon + Typhoon ASR.
 
 ### 8.0 Vocabulary bank (`vocab.py`, `ui/vocabulary.py`)
 
