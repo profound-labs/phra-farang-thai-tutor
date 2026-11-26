@@ -279,8 +279,8 @@ Update the file after completing each sub-task, not just after completing an ent
   - a latest-turn panel via `@gr.render(inputs=[state])`: suggested replies as buttons that fill the input box (PRD 4.8-42); keyword rows with **Save** buttons (disabled until 8.0)
   - `gr.State(SessionState)`; an `LLMError` is shown with `gr.Warning(friendly_error(...))` and the input is kept
 
-- [ ] 5.1 Write `session.py` (`SessionState`, `start_conversation`, `send_text`), with `tests/test_session.py` using a fake LLM and a tmp `Storage`: the opening turn is stored as assistant only; the user message is stored even when the LLM raises; a bad response gives a raw-text turn; the provider and model are recorded on each message.
-- [ ] 5.2 Write `ui/render.py`, with `tests/test_render.py`: the toggles leave out sections, HTML is escaped, the register label appears.
+- [x] 5.1 Write `session.py` (`SessionState`, `start_conversation`, `send_text`), with `tests/test_session.py` using a fake LLM and a tmp `Storage`: the opening turn is stored as assistant only; the user message is stored even when the LLM raises; a bad response gives a raw-text turn; the provider and model are recorded on each message.
+- [x] 5.2 Write `ui/render.py`, with `tests/test_render.py`: the toggles leave out sections, HTML is escaped, the register label appears.
 - [ ] 5.3 Build the `ui/practice.py` settings column, with provider → model linking and the default-provider rule.
 - [ ] 5.4 Connect New conversation, Send and the toggles (re-render from `state.turns`) to `session.py`. Changing the type, partner or level does not restart a conversation; the user clicks New conversation.
 - [ ] 5.5 Build the latest-turn panel with `@gr.render`, with the suggestion buttons filling the input box.

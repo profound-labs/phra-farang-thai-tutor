@@ -1,0 +1,307 @@
+"""Tests for session.py – conversation start, text turns and error handling."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+import pytest
+
+from phra_farang_thai_tutor import prompts
+from phra_farang_thai_tutor.llm import LLMError
+from phra_farang_thai_tutor.models import Correction, Suggestion, TurnResult
+from phra_farang_thai_tutor.session import (
+    SessionState,
+    conversation_title,
+    make_turn,
+    send_text,
+    start_conversation,
+)
+
+
+def _result(reply: str = "เจริญพร", **overrides: Any) -> TurnResult:
+    data: dict[str, Any] = {
+        "reply_thai": reply,
+        "reply_romanisation": "jàroen phaun",
+        "reply_english": "May you prosper.",
+        "corrections": [],
+        "suggested_replies": [],
+        "keywords": [],
+        "user_transcript": "",
+    }
+    data.update(overrides)
+    return TurnResult(**data)
+
+
+class FakeLLM:
+    """A stand-in for `generate_turn` that records calls and returns preset values."""
+
+    def __init__(self, *responses: TurnResult | Exception):
+        self.responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, **kwargs: Any) -> TurnResult:
+        self.calls.append(kwargs)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+@pytest.fixture
+def conv_type(storage):
+    storage.seed_builtin_types(
+        [
+            {
+                "name": "Free conversation",
+                "description": "Anything",
+                "scenario": "Chat with the {partner} at {level} level.",
+            }
+        ]
+    )
+    return storage.list_conversation_types()[0]
+
+
+def _start(storage, conv_type, llm, provider="gemini", model="gemini-2.5-flash"):
+    return start_conversation(
+        storage,
+        conv_type,
+        "lay_supporter",
+        "beginner",
+        provider,
+        model,
+        {"gemini": "fake-key", "typhoon": "fake-key"},
+        llm=llm,
+    )
+
+
+# --- titles and turn dicts -----------------------------------------------------------
+
+
+def test_conversation_title_uses_type_partner_and_timestamp(conv_type):
+    from datetime import datetime
+
+    title = conversation_title(conv_type, "lay_supporter", datetime(2026, 11, 26, 19, 25))
+    assert title == "Free conversation — Lay supporter — 2026-11-26 19:25"
+
+
+def test_make_turn_has_every_expected_key():
+    turn = make_turn("user", text="สวัสดี", message_id=3)
+    assert turn == {
+        "role": "user",
+        "text": "สวัสดี",
+        "transcript": "",
+        "result": None,
+        "error": None,
+        "raw_text": None,
+        "message_id": 3,
+    }
+
+
+# --- start_conversation ---------------------------------------------------------------
+
+
+class TestStartConversation:
+    def test_opening_is_stored_as_assistant_only(self, storage, conv_type):
+        llm = FakeLLM(_result())
+        state = _start(storage, conv_type, llm)
+
+        messages = storage.list_messages(state.conversation_id)
+        assert [m["role"] for m in messages] == ["assistant"]
+        stored = json.loads(messages[0]["content_json"])
+        assert stored["reply_thai"] == "เจริญพร"
+        assert messages[0]["user_text"] is None
+
+        assert state.turns[0]["role"] == "assistant"
+        assert state.turns[0]["text"] == "เจริญพร"
+        assert state.turns[0]["result"].reply_thai == "เจริญพร"
+        assert [m.role for m in state.history] == ["assistant"]
+        assert state.last_turn is not None
+        assert state.last_turn.reply_thai == "เจริญพร"
+
+    def test_opening_sends_the_opening_instruction_with_empty_history(self, storage, conv_type):
+        llm = FakeLLM(_result())
+        _start(storage, conv_type, llm)
+
+        call = llm.calls[0]
+        assert call["user_text"] == prompts.OPENING_INSTRUCTION
+        assert call["history"] == []
+        assert call["provider_name"] == "gemini"
+        assert call["model"] == "gemini-2.5-flash"
+        assert "Free conversation" in call["system_prompt"]
+        assert "Lay supporter" in call["system_prompt"]
+        assert "Beginner" in call["system_prompt"]
+
+    def test_conversation_row_records_setup(self, storage, conv_type):
+        state = _start(storage, conv_type, FakeLLM(_result()))
+
+        conv = storage.get_conversation(state.conversation_id)
+        assert conv["conversation_type_id"] == conv_type["id"]
+        assert conv["partner_role"] == "lay_supporter"
+        assert conv["level"] == "beginner"
+        assert conv["provider"] == "gemini"
+        assert conv["model"] == "gemini-2.5-flash"
+        assert re.fullmatch(
+            r"Free conversation — Lay supporter — \d{4}-\d{2}-\d{2} \d{2}:\d{2}",
+            conv["title"],
+        )
+
+    def test_bad_opening_gives_a_raw_text_turn(self, storage, conv_type):
+        err = LLMError(kind="bad_response", user_message="Not JSON.", raw_text="prose")
+        state = _start(storage, conv_type, FakeLLM(err))
+
+        assert state.conversation_id is not None
+        assert state.turns[-1]["role"] == "assistant"
+        assert state.turns[-1]["error"] == "Not JSON."
+        assert state.turns[-1]["raw_text"] == "prose"
+        assert state.turns[-1]["result"] is None
+        assert state.last_turn is None
+        assert storage.list_messages(state.conversation_id) == []
+
+    def test_non_parse_error_is_raised(self, storage, conv_type):
+        err = LLMError(kind="auth", user_message="Bad key.")
+        with pytest.raises(LLMError) as exc_info:
+            _start(storage, conv_type, FakeLLM(err))
+        assert exc_info.value is err
+
+
+# --- send_text ------------------------------------------------------------------------
+
+
+class TestSendText:
+    def test_messages_are_stored_in_order_with_provider_and_model(self, storage, conv_type):
+        llm = FakeLLM(_result("เจริญพร"), _result("ยินดีต้อนรับ"))
+        state = _start(storage, conv_type, llm)
+
+        state = send_text(
+            state,
+            storage,
+            "ขอบคุณครับ",
+            "gemini",
+            "gemini-2.5-flash-lite",
+            {"gemini": "fake-key"},
+            llm=llm,
+        )
+
+        messages = storage.list_messages(state.conversation_id)
+        assert [m["role"] for m in messages] == ["assistant", "user", "assistant"]
+        user_msg = messages[1]
+        assert user_msg["user_text"] == "ขอบคุณครับ"
+        assert user_msg["provider"] == "gemini"
+        assert user_msg["model"] == "gemini-2.5-flash-lite"
+        assistant_msg = messages[2]
+        assert json.loads(assistant_msg["content_json"])["reply_thai"] == "ยินดีต้อนรับ"
+        assert assistant_msg["provider"] == "gemini"
+        assert assistant_msg["model"] == "gemini-2.5-flash-lite"
+
+        assert [t["role"] for t in state.turns] == ["assistant", "user", "assistant"]
+        assert state.turns[1]["text"] == "ขอบคุณครับ"
+        assert state.turns[2]["result"].reply_thai == "ยินดีต้อนรับ"
+        assert [m.role for m in state.history] == ["assistant", "user", "assistant"]
+        assert state.last_turn is not None
+        assert state.last_turn.reply_thai == "ยินดีต้อนรับ"
+
+    def test_history_sent_excludes_the_new_message(self, storage, conv_type):
+        llm = FakeLLM(_result("opening"), _result("reply"))
+        state = _start(storage, conv_type, llm)
+
+        send_text(state, storage, "สวัสดี", "gemini", "m", {"gemini": "k"}, llm=llm)
+
+        call = llm.calls[1]
+        assert call["user_text"] == "สวัสดี"
+        assert [m.role for m in call["history"]] == ["assistant"]
+        assert call["history"][0].text == "opening"
+
+    def test_user_message_is_stored_even_when_the_llm_raises(self, storage, conv_type):
+        err = LLMError(kind="rate_limit", user_message="Too many requests.")
+        llm = FakeLLM(_result(), err)
+        state = _start(storage, conv_type, llm)
+
+        with pytest.raises(LLMError) as exc_info:
+            send_text(state, storage, "ขอบคุณ", "gemini", "m", {"gemini": "k"}, llm=llm)
+        assert exc_info.value is err
+
+        messages = storage.list_messages(state.conversation_id)
+        assert [m["role"] for m in messages] == ["assistant", "user"]
+        assert messages[1]["user_text"] == "ขอบคุณ"
+        # The in-memory state also keeps the user turn, so a later turn still has it.
+        assert state.turns[-1]["role"] == "user"
+        assert state.turns[-1]["text"] == "ขอบคุณ"
+        assert [m.role for m in state.history] == ["assistant", "user"]
+
+    def test_bad_response_gives_a_raw_text_turn(self, storage, conv_type):
+        err = LLMError(
+            kind="bad_response",
+            user_message="The AI's reply wasn't valid JSON.",
+            raw_text="Here is a prose reply.",
+        )
+        llm = FakeLLM(_result(), err)
+        state = _start(storage, conv_type, llm)
+
+        state = send_text(state, storage, "สวัสดี", "gemini", "m", {"gemini": "k"}, llm=llm)
+
+        turn = state.turns[-1]
+        assert turn["role"] == "assistant"
+        assert turn["result"] is None
+        assert turn["error"] == "The AI's reply wasn't valid JSON."
+        assert turn["raw_text"] == "Here is a prose reply."
+        assert state.last_turn is None
+        # Only the user message was stored; the unparseable reply is not persisted.
+        messages = storage.list_messages(state.conversation_id)
+        assert [m["role"] for m in messages] == ["assistant", "user"]
+
+    def test_switching_provider_mid_conversation(self, storage, conv_type):
+        llm = FakeLLM(_result(), _result())
+        state = _start(storage, conv_type, llm, provider="gemini", model="gemini-2.5-flash")
+
+        state = send_text(
+            state,
+            storage,
+            "สวัสดี",
+            "typhoon",
+            "typhoon-v2.5-30b-a3b-instruct",
+            {"typhoon": "fake-key"},
+            llm=llm,
+        )
+
+        call = llm.calls[1]
+        assert call["provider_name"] == "typhoon"
+        assert call["system_prompt"].rstrip().endswith(prompts.TYPHOON_SUFFIX)
+        messages = storage.list_messages(state.conversation_id)
+        assert messages[1]["provider"] == "typhoon"
+        assert messages[2]["provider"] == "typhoon"
+        assert messages[2]["model"] == "typhoon-v2.5-30b-a3b-instruct"
+        assert storage.get_conversation(state.conversation_id)["provider"] == "typhoon"
+
+    def test_reply_keeps_corrections_and_suggestions(self, storage, conv_type):
+        result = _result(
+            corrections=[
+                Correction(
+                    original="ครับ",
+                    corrected_thai="เจริญพร",
+                    corrected_romanisation="jàroen phaun",
+                    explanation_english="This is the wrong register for a monk.",
+                )
+            ],
+            suggested_replies=[Suggestion(thai="เจริญพร", romanisation="jàroen phaun", english="Greetings")],
+            keywords=[],
+        )
+        llm = FakeLLM(_result(), result)
+        state = _start(storage, conv_type, llm)
+        state = send_text(state, storage, "ครับ", "gemini", "m", {"gemini": "k"}, llm=llm)
+
+        assert state.last_turn is not None
+        assert state.last_turn.corrections[0].corrected_thai == "เจริญพร"
+        assert state.last_turn.suggested_replies[0].thai == "เจริญพร"
+        stored = json.loads(storage.list_messages(state.conversation_id)[2]["content_json"])
+        assert stored["corrections"][0]["original"] == "ครับ"
+
+    def test_needs_a_conversation_and_a_message(self, storage):
+        state = SessionState()
+        with pytest.raises(ValueError, match="Start a conversation"):
+            send_text(state, storage, "hi", "gemini", "m", {})
+
+        state.conversation_id = 1
+        with pytest.raises(ValueError, match="empty"):
+            send_text(state, storage, "   ", "gemini", "m", {})
