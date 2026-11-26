@@ -12,14 +12,19 @@ from phra_farang_thai_tutor import settings
 
 def main(mount_drive: bool = True, share: bool | None = None) -> None:
     from phra_farang_thai_tutor.config import load_config
+    from phra_farang_thai_tutor.prompts import builtin_conversation_types
+    from phra_farang_thai_tutor.storage import Storage
     from phra_farang_thai_tutor.ui import build_ui, launch_kwargs
 
     config = load_config(mount_drive=mount_drive)
     for w in config.warnings:
-        print(f"Warning: {w}")
-    print(f"Data folder: {config.data_dir}")
+        print(f"Warning: {w}", flush=True)
+    print(f"Data folder: {config.data_dir}", flush=True)
 
-    demo = build_ui(config)
+    storage = Storage(config.db_path)  # creates or migrates the schema
+    storage.seed_builtin_types(builtin_conversation_types())
+
+    demo = build_ui(config, storage=storage)
     extra = launch_kwargs(demo)
 
     if config.in_colab:

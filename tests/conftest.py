@@ -39,3 +39,11 @@ def tmp_data_dir(tmp_path):
     d = tmp_path / "data"
     d.mkdir()
     return d
+
+
+@pytest.fixture
+def storage(tmp_data_dir):
+    """A fresh, migrated `Storage` in a temporary folder."""
+    from phra_farang_thai_tutor.storage import Storage
+
+    return Storage(tmp_data_dir / "test.sqlite3")

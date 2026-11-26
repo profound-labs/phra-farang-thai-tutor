@@ -22,7 +22,8 @@ HF_TOKEN_NAME = "HF_TOKEN"
 NO_KEY_WARNING = (
     "No LLM API key found. Set GEMINI_API_KEY (https://aistudio.google.com/apikey) or "
     "OPENTYPHOON_API_KEY (https://playground.opentyphoon.ai/api-key). "
-    "Locally: export it as an environment variable before starting the app. "
+    "Locally: export it as an environment variable, or put it in a .env file in the folder "
+    "you start the app from. "
     "On Colab: add it in the Secrets panel (key icon on the left), turn on notebook access, "
     "then run the notebook again."
 )

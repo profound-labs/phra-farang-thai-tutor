@@ -12,10 +12,10 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/app.py` - `main()`: load config, set up storage, TTS and the UI, then launch (local vs Colab).
 - `src/phra_farang_thai_tutor/settings.py` - Every user-tunable constant: model lists, TTS models and voices, paths, Typhoon parameters, Anki IDs, server settings.
 - `src/phra_farang_thai_tutor/config.py` - Colab detection, `.env` loading, secrets, the data directory and Drive mount, the `Config` dataclass.
-- `src/phra_farang_thai_tutor/storage.py` - The SQLite schema, migrations, and the `Storage` class with its create/read/update/delete (CRUD) methods.
+- `src/phra_farang_thai_tutor/storage.py` - The SQLite schema, migrations (`MIGRATIONS` hook), and the `Storage` class with its create/read/update/delete (CRUD) methods. Seeding renames a custom type that clashes with a built-in to "<name> (custom)", and demotes built-ins removed from the data file to custom types.
 - `src/phra_farang_thai_tutor/resources.py` - `load_text(name)` and `load_toml(name)` helpers over `importlib.resources`, for the files in `data/`; `load_package_text` for other package files (`ui/styles.css`).
 - `src/phra_farang_thai_tutor/data/prompts/.gitkeep` - Keeps the empty folder in git; remove it once 3.0 adds the prompt files.
-- `src/phra_farang_thai_tutor/prompts.py` - Builds system prompts from the data files.
+- `src/phra_farang_thai_tutor/prompts.py` - Builds system prompts from the data files. So far only `builtin_conversation_types()`, which returns `[]` while `conversation_types.toml` is missing.
 - `src/phra_farang_thai_tutor/models.py` - Pydantic models: `TurnResult`, `Correction`, `Suggestion`, `Keyword`, `ChatMessage`, `VocabEntry`.
 - `src/phra_farang_thai_tutor/llm/__init__.py` - Exports `generate_turn`, `LLMError` and `friendly_error`.
 - `src/phra_farang_thai_tutor/llm/base.py` - `LLMError`, the provider interface, `generate_turn` (sends to the right provider, retries).
@@ -44,7 +44,7 @@ Package (`src/phra_farang_thai_tutor/`):
 Other:
 
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
-- `tests/conftest.py` - Fixtures: a temporary data dir, a fresh `Storage`, fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
+- `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
 - `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_export.py` - Unit tests, one file per module.
 - `tests/test_resources.py` - Every packaged data file loads; files not written yet are strict xfails.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
@@ -148,15 +148,15 @@ Update the file after completing each sub-task, not just after completing an ent
   - the default journal mode, no WAL (Drive's FUSE mount)
 - Methods return plain `dict`s.
 
-- [ ] 2.1 Write `Storage.__init__` and `migrate()`, with tables created if missing, the version read and set, and a hook for future migrations.
-- [ ] 2.2 Write the conversation-type methods:
+- [x] 2.1 Write `Storage.__init__` and `migrate()`, with tables created if missing, the version read and set, and a hook for future migrations.
+- [x] 2.2 Write the conversation-type methods:
   - `list_conversation_types()`
   - `get_conversation_type(id)`
   - `create_conversation_type(name, description, system_prompt)`
   - `update_conversation_type(id, ...)` and `delete_conversation_type(id)`, both refusing built-in types with `ValueError`
   - `copy_conversation_type(id, new_name)`
-- [ ] 2.3 Write `seed_builtin_types(builtins: list[dict])`, which adds or updates the built-ins by name each time the app starts. Custom types are left untouched.
-- [ ] 2.4 Write the conversation and message methods:
+- [x] 2.3 Write `seed_builtin_types(builtins: list[dict])`, which adds or updates the built-ins by name each time the app starts. Custom types are left untouched.
+- [x] 2.4 Write the conversation and message methods:
   - `create_conversation`
   - `update_conversation` (title/provider/model, also setting `updated_at`)
   - `list_conversations()`, newest first
@@ -165,15 +165,15 @@ Update the file after completing each sub-task, not just after completing an ent
   - `add_message(...) -> id`
   - `update_message_transcript(id, transcript)`
   - `list_messages(conversation_id)`
-- [ ] 2.5 Write the vocabulary methods:
+- [x] 2.5 Write the vocabulary methods:
   - `find_vocab_by_thai`
   - `add_vocab(entry) -> (id, created)`
   - `update_vocab(id, fields)`
   - `delete_vocab(id)`
   - `list_vocab(search=None, tag=None, monastic_only=False)`
   - `list_tags()`
-- [ ] 2.6 Connect `Storage` in `app.main()`: create it, migrate, and seed from `prompts.builtin_conversation_types()` (until 3.0 that returns an empty list).
-- [ ] 2.7 Write `tests/test_storage.py`:
+- [x] 2.6 Connect `Storage` in `app.main()`: create it, migrate, and seed from `prompts.builtin_conversation_types()` (until 3.0 that returns an empty list).
+- [x] 2.7 Write `tests/test_storage.py`:
   - the schema and version are set
   - seeding adds and updates built-ins, and they can't be deleted or edited
   - custom type CRUD and copying

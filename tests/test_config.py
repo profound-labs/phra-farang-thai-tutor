@@ -191,6 +191,7 @@ def test_import_has_no_side_effects():
         "import phra_farang_thai_tutor.app, phra_farang_thai_tutor.config\n"
         "import phra_farang_thai_tutor.settings, phra_farang_thai_tutor.resources\n"
         "import phra_farang_thai_tutor.ui, phra_farang_thai_tutor.llm\n"
+        "import phra_farang_thai_tutor.storage, phra_farang_thai_tutor.prompts\n"
         "heavy = ['gradio', 'google.colab', 'google.genai', 'openai', 'pythaitts',\n"
         "         'librosa', 'genanki']\n"
         "print(','.join(m for m in heavy if m in sys.modules))\n"
