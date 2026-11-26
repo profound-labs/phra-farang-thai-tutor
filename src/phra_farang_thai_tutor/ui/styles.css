@@ -160,8 +160,14 @@
   display: none !important;
 }
 
+/* The top bar: the Settings toggle, then the status line. */
+.top-bar {
+  align-items: center;
+  gap: 0.75em;
+}
+
 .settings-toggle {
-  align-self: flex-start;
+  align-self: center;
   width: auto !important;
   flex-grow: 0 !important;
 }
@@ -169,17 +175,20 @@
 /* The Chatbot's per-message "Like" feedback button is used as a play button: hide the
    thumbs-up icon and show ▶ instead, in the same colour whether or not it was clicked. */
 .practice-chat button[aria-label="Like"],
-.practice-chat button[aria-label="Liked"] {
+.practice-chat button[aria-label="Liked"],
+.practice-chat button.pftt-play {
   color: var(--block-label-text-color) !important;
 }
 
 .practice-chat button[aria-label="Like"] svg,
-.practice-chat button[aria-label="Liked"] svg {
+.practice-chat button[aria-label="Liked"] svg,
+.practice-chat button.pftt-play svg {
   display: none;
 }
 
 .practice-chat button[aria-label="Like"]::before,
-.practice-chat button[aria-label="Liked"]::before {
+.practice-chat button[aria-label="Liked"]::before,
+.practice-chat button.pftt-play::before {
   content: "▶";
   font-size: 1.05em;
   line-height: 1;

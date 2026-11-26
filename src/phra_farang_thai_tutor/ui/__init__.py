@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import inspect
 from typing import TYPE_CHECKING, Any
 
@@ -24,9 +25,44 @@ FONTS_HEAD = (
 )
 
 
+PLAY_TITLE = "Play this reply"
+
+# The Chatbot's "Like" feedback button is used as a play button (see `ui/practice.py` and
+# `styles.css`). Gradio labels it "Like"/"Liked" from its own translations, so rename it
+# whenever Gradio renders or relabels it. The `pftt-play` class keeps the ▶ styling.
+PLAY_BUTTON_SCRIPT = """
+<script>
+(() => {
+  const TITLE = %s;
+  const relabel = () => {
+    document.querySelectorAll(
+      '.practice-chat button[aria-label="Like"], .practice-chat button[aria-label="Liked"], ' +
+      '.practice-chat button[title="Like"], .practice-chat button[title="Liked"]'
+    ).forEach((b) => {
+      b.classList.add("pftt-play");
+      if (b.getAttribute("aria-label") !== TITLE) b.setAttribute("aria-label", TITLE);
+      if (b.getAttribute("title") !== TITLE) b.setAttribute("title", TITLE);
+    });
+  };
+  const start = () => {
+    relabel();
+    new MutationObserver(relabel).observe(document.body, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["aria-label", "title"],
+    });
+  };
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
+""" % json.dumps(PLAY_TITLE)
+
+
 def appearance() -> dict[str, str]:
     """The page CSS and `<head>` additions."""
-    return {"css": load_package_text("ui/styles.css"), "head": FONTS_HEAD}
+    return {
+        "css": load_package_text("ui/styles.css"),
+        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT,
+    }
 
 
 def _split_appearance(gr_module: Any) -> tuple[dict[str, str], dict[str, str]]:
@@ -65,7 +101,15 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
     blocks_kwargs, launch_extra = _split_appearance(gr)
     with gr.Blocks(title=TITLE, **blocks_kwargs) as demo:
         gr.Markdown(f"# {TITLE}")
-        gr.HTML(status_html(config), elem_id="status-bar")
+        with gr.Row(equal_height=True, elem_classes=["top-bar"]):
+            if storage is not None:
+                from phra_farang_thai_tutor.ui.practice import TOGGLE_SETTINGS_JS
+
+                gr.Button(
+                    "☰ Settings", size="sm", scale=0, min_width=110,
+                    elem_classes=["settings-toggle"],
+                ).click(None, js=TOGGLE_SETTINGS_JS, queue=False)
+            gr.HTML(status_html(config), elem_id="status-bar")
         with gr.Tabs():
             with gr.Tab("Practice", id="practice"):
                 if storage is None:
@@ -73,7 +117,9 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                 else:
                     from phra_farang_thai_tutor.ui.practice import build_practice_tab
 
-                    demo.practice = build_practice_tab(config, storage, tts=tts)  # type: ignore[attr-defined]
+                    practice = build_practice_tab(config, storage, tts=tts)
+                    demo.practice = practice  # type: ignore[attr-defined]
+                    demo.load(**practice.page_load)
             with gr.Tab("Vocabulary", id="vocabulary") as vocab_tab:
                 practice = getattr(demo, "practice", None)
                 if storage is None or practice is None:

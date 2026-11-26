@@ -80,7 +80,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 
 9. All persistent data must live in one SQLite file, `phra_farang_thai_tutor.sqlite3`.
 10. On Colab, the app must mount Google Drive (`google.colab.drive.mount("/content/drive")`) and store the database in `/content/drive/MyDrive/PhraFarangThaiTutor/`, creating the folder if needed. If mounting fails or is declined, it must fall back to `/content/` and show a warning in the UI that the data won't persist.
-11. Locally, the database must be stored in a configurable folder, by default `data-local/` in the folder the app is started from (the project folder, where `.env` is also read). The UI must show the database path.
+11. Locally, the database must be stored in a configurable folder, by default `pftt-data/` in the folder the app is started from (the project folder, where `.env` is also read). The UI must show the database path.
 12. Generated audio files (TTS output, kept vocabulary audio) must be stored in an `audio/` subfolder next to the database, so they also persist on Drive.
 13. Exported files (`.apkg`, `.csv`) must be written to an `exports/` subfolder next to the database, and offered as downloads in the UI.
 14. The database schema must include at least these tables:
@@ -88,6 +88,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
     - `conversation_types`: id, name, description, system_prompt, is_builtin (bool), created_at
     - `conversations`: id, title, conversation_type_id, partner_role, level, provider, model, created_at, updated_at
     - `messages`: id, conversation_id, role (user/assistant), content_json (the full structured AI response or user input), user_text, transcript (for spoken input), created_at
+    - `preferences`: key, value_json, updated_at. The Practice tab's selections (provider, model, speech recognition, conversation type, partner, level, TTS model, voice, speed, autoplay, show romanisation, show English), restored when the app starts or the page is reloaded. A saved value that is no longer valid (e.g. a provider without a key) falls back to its default.
 15. The app must create the tables on first run, and must not lose data on later runs. A simple schema version number must be stored, so a later version can migrate the data.
 
 ### 4.3 Conversation setup

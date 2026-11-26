@@ -528,3 +528,64 @@ def test_save_keyword_tts_failure_is_reported_not_raised(tmp_data_dir, seeded):
     status = h.save_keyword(_kw(), "", "fastthaig2p", None)
     assert "download failed" in status.error
     assert seeded.find_vocab_by_thai("นิมนต์") is not None
+
+
+# --- preferences ---------------------------------------------------------------------
+
+
+def test_preferences_default_when_nothing_saved(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    p = h.preferences()
+    assert p["provider"] == "gemini"
+    assert p["model"] == default_model("gemini")
+    assert p["asr_method"] == ASR_GEMINI
+    assert p["conv_type"] == default_conversation_type(conversation_type_choices(seeded))
+    assert p["partner"] == settings.DEFAULT_PARTNER
+    assert p["tts_model"] == settings.DEFAULT_TTS_MODEL
+    assert p["voice"] == default_voice(settings.DEFAULT_TTS_MODEL)
+    assert p["speed"] == settings.TTS_SPEED_DEFAULT
+    assert p["autoplay"] and p["show_rom"] and p["show_en"]
+
+
+def test_preferences_round_trip(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui.practice import PREFERENCE_KEYS
+
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    type_id = conversation_type_choices(seeded)[-1][1]
+    values = {
+        "provider": "typhoon", "model": model_choices("typhoon")[-1], "asr_method": ASR_TYPHOON,
+        "conv_type": type_id, "partner": "lay_supporter", "level": "advanced",
+        "tts_model": "makham", "voice": "newvoice_male", "speed": 0.7,
+        "autoplay": False, "show_rom": False, "show_en": True,
+    }
+    assert set(values) == set(PREFERENCE_KEYS)
+    h.save_preferences({**values, "unknown": 1})
+    assert "unknown" not in seeded.get_preferences()
+    assert _handlers(tmp_data_dir, seeded, FakeLLM()).preferences() == values
+
+
+def test_stale_preferences_fall_back(tmp_data_dir, seeded):
+    seeded.set_preferences({
+        "provider": "typhoon", "model": "gone-model", "asr_method": "nope",
+        "conv_type": 99999, "partner": "x", "level": "y",
+        "tts_model": "makham", "voice": "thai_som", "speed": 9.0, "autoplay": "yes",
+    })
+    p = _handlers(tmp_data_dir, seeded, FakeLLM(), typhoon=None).preferences()
+    assert p["provider"] == "gemini"  # typhoon has no key now
+    assert p["model"] == default_model("gemini")
+    assert p["asr_method"] == ASR_GEMINI
+    assert p["conv_type"] == default_conversation_type(conversation_type_choices(seeded))
+    assert p["partner"] == settings.DEFAULT_PARTNER
+    assert p["voice"] == default_voice("makham")  # thai_som is not a makham voice
+    assert p["speed"] == settings.TTS_SPEED_DEFAULT
+    assert p["autoplay"] is True
+
+
+def test_build_ui_uses_saved_preferences(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    seeded.set_preferences({"level": "advanced", "speed": 0.8, "show_en": False})
+    demo = build_ui(_config(tmp_data_dir), storage=seeded, tts=FakeTTSManager())
+    assert demo.practice.level.value == "advanced"
+    assert demo.practice.speed.value == 0.8
+    assert demo.practice.show_en.value is False

@@ -8,6 +8,7 @@ Gradio runs handlers in threads, so writes are serialised with a lock.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from collections.abc import Callable, Generator
@@ -71,6 +72,13 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
+
+-- The UI selections (provider, model, voice, ...), kept across app starts.
+CREATE TABLE IF NOT EXISTS preferences (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 # Upgrades from version N to N+1, keyed by N. Add an entry and bump SCHEMA_VERSION when
@@ -498,3 +506,28 @@ class Storage:
             for t in split_tags(r["tags"]):
                 seen.setdefault(t.casefold(), t)
         return sorted(seen.values(), key=str.casefold)
+
+    # --- preferences --------------------------------------------------------------------
+
+    def get_preferences(self) -> dict[str, Any]:
+        """All stored UI preferences. A value that can't be decoded is left out."""
+        prefs = {}
+        for r in self._fetch_all("SELECT key, value_json FROM preferences"):
+            try:
+                prefs[r["key"]] = json.loads(r["value_json"])
+            except (TypeError, ValueError):
+                continue
+        return prefs
+
+    def set_preferences(self, values: dict[str, Any]) -> None:
+        """Store (insert or replace) the given preferences; other keys are kept."""
+        if not values:
+            return
+        ts = now_iso()
+        with self._write() as conn:
+            conn.executemany(
+                "INSERT INTO preferences (key, value_json, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, "
+                "updated_at = excluded.updated_at",
+                [(k, json.dumps(v, ensure_ascii=False), ts) for k, v in values.items()],
+            )

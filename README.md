@@ -91,7 +91,7 @@ phra-farang-thai-tutor            # or: python -m phra_farang_thai_tutor
 Then open http://127.0.0.1:7860 in your browser. Stop the app with `Ctrl+C`.
 
 The app reads `.env` from the folder you start it in, and keeps its data there in
-`data-local/` (the database, audio and exports). To keep the data elsewhere, set
+`pftt-data/` (the database, audio and exports). To keep the data elsewhere, set
 `PHRA_FARANG_DATA_DIR` to a folder path, in the shell or in `.env`.
 
 ## 3. Using the app

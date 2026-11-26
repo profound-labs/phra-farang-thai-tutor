@@ -342,3 +342,13 @@ def test_concurrent_writes(storage):
         t.join()
     assert errors == []
     assert len(storage.list_vocab()) == 40
+
+
+def test_preferences_round_trip(storage):
+    assert storage.get_preferences() == {}
+    storage.set_preferences({"provider": "typhoon", "speed": 0.8, "autoplay": False})
+    storage.set_preferences({"voice": "ไทย", "speed": 1.2})
+    assert storage.get_preferences() == {
+        "provider": "typhoon", "speed": 1.2, "autoplay": False, "voice": "ไทย",
+    }
+

@@ -69,7 +69,7 @@ DRIVE_FOLDER = "PhraFarangThaiTutor"
 COLAB_FALLBACK_DIR = "/content/PhraFarangThaiTutor"
 # Relative to the folder the app is started from (the project folder, where `.env` is read
 # too). `.gitignore` excludes it.
-LOCAL_DATA_DIR = "data-local"
+LOCAL_DATA_DIR = "pftt-data"
 # Overrides LOCAL_DATA_DIR when set in the environment.
 DATA_DIR_ENV = "PHRA_FARANG_DATA_DIR"
 DB_FILENAME = "phra_farang_thai_tutor.sqlite3"

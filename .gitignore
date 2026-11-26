@@ -8,7 +8,7 @@ build/
 .pytest_cache/
 .ruff_cache/
 # Local data, audio and exports, if a data dir is pointed into the repo
-data-local/
+pftt-data/
 exports/
 *.sqlite3
 # Vachana TTS voice models, which vachanatts downloads into ./voices/ of the working dir

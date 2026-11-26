@@ -128,6 +128,28 @@ def _default_choice(choices: list[tuple[str, Any]], preferred: Any) -> Any:
     return values[0] if values else None
 
 
+def _pick(value: Any, allowed: list[Any], default: Any) -> Any:
+    return value if value in allowed else default
+
+
+# The Practice settings kept across app starts (in the `preferences` table), in the order
+# of the components passed to the save handler.
+PREFERENCE_KEYS = (
+    "provider",
+    "model",
+    "asr_method",
+    "conv_type",
+    "partner",
+    "level",
+    "tts_model",
+    "voice",
+    "speed",
+    "autoplay",
+    "show_rom",
+    "show_en",
+)
+
+
 def turn_reply_text(turns: list[dict[str, Any]], index: Any) -> str:
     """The Thai reply of the assistant turn at `index`, or "" if there is none.
 
@@ -228,6 +250,64 @@ class PracticeHandlers:
             logger.warning("TTS error (%s, %s): %s", model, voice, e)
             return None, f"Text-to-speech failed: {e}"
         return str(path), ""
+
+    # -- preferences --
+
+    def preferences(self) -> dict[str, Any]:
+        """The saved settings, checked against what is available now (keys, models,
+        conversation types, voices); anything stale or missing gets its default."""
+        saved = self.storage.get_preferences()
+        prefs: dict[str, Any] = {}
+
+        provider = saved.get("provider")
+        if provider not in settings.PROVIDER_LABELS or not self.has_key(provider):
+            provider = default_provider(self.config)
+        prefs["provider"] = provider
+        prefs["model"] = _pick(saved.get("model"), model_choices(provider), default_model(provider))
+        asr_choices, asr_default, _, _ = self.asr_options(provider)
+        prefs["asr_method"] = _pick(saved.get("asr_method"), asr_choices, asr_default)
+
+        type_choices = conversation_type_choices(self.storage)
+        prefs["conv_type"] = _pick(
+            saved.get("conv_type"),
+            [v for _, v in type_choices],
+            default_conversation_type(type_choices),
+        )
+        partners = prompts.partner_choices()
+        prefs["partner"] = _pick(
+            saved.get("partner"), [v for _, v in partners],
+            _default_choice(partners, settings.DEFAULT_PARTNER),
+        )
+        levels = prompts.level_choices()
+        prefs["level"] = _pick(
+            saved.get("level"), [v for _, v in levels],
+            _default_choice(levels, settings.DEFAULT_LEVEL),
+        )
+
+        tts_model = _pick(saved.get("tts_model"), list(settings.TTS_MODELS),
+                          settings.DEFAULT_TTS_MODEL)
+        prefs["tts_model"] = tts_model
+        prefs["voice"] = _pick(
+            saved.get("voice"), [v for _, v in voice_choices(tts_model)], default_voice(tts_model)
+        )
+        speed = saved.get("speed")
+        if not isinstance(speed, (int, float)) or isinstance(speed, bool) or not (
+            settings.TTS_SPEED_MIN <= speed <= settings.TTS_SPEED_MAX
+        ):
+            speed = settings.TTS_SPEED_DEFAULT
+        prefs["speed"] = float(speed)
+        for key in ("autoplay", "show_rom", "show_en"):
+            value = saved.get(key)
+            prefs[key] = value if isinstance(value, bool) else True
+        return prefs
+
+    def save_preferences(self, values: dict[str, Any]) -> None:
+        """Store the settings. Never raises: losing a preference must not break the UI."""
+        values = {k: v for k, v in values.items() if k in PREFERENCE_KEYS}
+        try:
+            self.storage.set_preferences(values)
+        except Exception as e:
+            logger.warning("Saving preferences failed: %s", e)
 
     # -- vocabulary --
 
@@ -464,6 +544,7 @@ class PracticeTab:
     mic: Any
     error_outputs: list[Any]
     keyword_buttons: Any
+    page_load: dict[str, Any]  # `demo.load(**tab.page_load)` shows the saved settings
     handlers: PracticeHandlers
 
 
@@ -493,7 +574,8 @@ def build_practice_tab(
     """Lay out the Practice tab inside the current `gr.Tab` and connect its events."""
     handlers = PracticeHandlers(config, storage, tts=tts)
 
-    provider0 = default_provider(config)
+    prefs0 = handlers.preferences()
+    provider0 = prefs0["provider"]
     type_choices = conversation_type_choices(storage)
     partner_choices = prompts.partner_choices()
     level_choices = prompts.level_choices()
@@ -571,61 +653,57 @@ def build_practice_tab(
                 provider_choices(config), value=provider0, label="LLM provider"
             )
             model = gr.Dropdown(
-                model_choices(provider0), value=default_model(provider0), label="Model"
+                model_choices(provider0), value=prefs0["model"], label="Model"
             )
-            asr_choices0, asr_default0, mic_enabled0, mic_reason0 = handlers.asr_options(
-                provider0
-            )
+            asr_choices0, _, _, _ = handlers.asr_options(provider0)
+            mic_enabled0, mic_reason0 = handlers.asr_status(prefs0["asr_method"])
             asr_method = gr.Dropdown(
-                asr_choices0, value=asr_default0, label="Speech recognition"
+                asr_choices0, value=prefs0["asr_method"], label="Speech recognition"
             )
             conv_type = gr.Dropdown(
                 type_choices,
-                value=default_conversation_type(type_choices),
+                value=prefs0["conv_type"],
                 label="Conversation type",
             )
             partner = gr.Dropdown(
                 partner_choices,
-                value=_default_choice(partner_choices, settings.DEFAULT_PARTNER),
+                value=prefs0["partner"],
                 label="Conversation partner",
             )
             level = gr.Dropdown(
                 level_choices,
-                value=_default_choice(level_choices, settings.DEFAULT_LEVEL),
+                value=prefs0["level"],
                 label="Level",
             )
             gr.Markdown("**Voice**")
             tts_model = gr.Dropdown(
                 list(settings.TTS_MODELS),
-                value=settings.DEFAULT_TTS_MODEL,
+                value=prefs0["tts_model"],
                 label="TTS model",
             )
-            initial_note = dependency_message(settings.DEFAULT_TTS_MODEL)
+            initial_note = dependency_message(prefs0["tts_model"])
             tts_note = gr.Markdown(
                 initial_note,
                 visible=bool(initial_note),
                 elem_classes=["tts-note"],
             )
             voice = gr.Dropdown(
-                voice_choices(settings.DEFAULT_TTS_MODEL),
-                value=default_voice(settings.DEFAULT_TTS_MODEL),
+                voice_choices(prefs0["tts_model"]),
+                value=prefs0["voice"],
                 label="Voice",
             )
             speed = gr.Slider(
                 minimum=settings.TTS_SPEED_MIN,
                 maximum=settings.TTS_SPEED_MAX,
                 step=0.1,
-                value=settings.TTS_SPEED_DEFAULT,
+                value=prefs0["speed"],
                 label="Speech speed",
             )
-            autoplay = gr.Checkbox(value=True, label="Autoplay new replies")
-            show_rom = gr.Checkbox(value=True, label="Show romanisation")
-            show_en = gr.Checkbox(value=True, label="Show English")
+            autoplay = gr.Checkbox(value=prefs0["autoplay"], label="Autoplay new replies")
+            show_rom = gr.Checkbox(value=prefs0["show_rom"], label="Show romanisation")
+            show_en = gr.Checkbox(value=prefs0["show_en"], label="Show English")
 
         with gr.Column(scale=3, min_width=320, elem_classes=["practice-main"]):
-            settings_btn = gr.Button(
-                "☰ Settings", size="sm", elem_classes=["settings-toggle"]
-            )
             chatbot = gr.Chatbot(
                 label="Conversation",
                 height=520,
@@ -761,8 +839,6 @@ def build_practice_tab(
 
     # -- events --
 
-    settings_btn.click(None, js=TOGGLE_SETTINGS_JS, queue=False)
-
     close_error_btn.click(
         lambda: (gr.update(visible=False), gr.update(value="")),
         outputs=error_outputs,
@@ -813,7 +889,7 @@ def build_practice_tab(
             gr.update(value=note, visible=bool(note)),
         )
 
-    tts_model.change(
+    tts_model.input(
         on_tts_model, inputs=[tts_model], outputs=[voice, tts_note], queue=False
     )
 
@@ -946,11 +1022,55 @@ def build_practice_tab(
             on_toggle, inputs=[state, show_rom, show_en], outputs=[chatbot], queue=False
         )
 
+    pref_components = [
+        provider, model, asr_method, conv_type, partner, level,
+        tts_model, voice, speed, autoplay, show_rom, show_en,
+    ]
+
+    def on_pref_change(*values):
+        handlers.save_preferences(dict(zip(PREFERENCE_KEYS, values, strict=True)))
+
+    for component in pref_components:
+        component.change(on_pref_change, inputs=pref_components, queue=False)
+
+    def on_page_load():
+        """Show the saved settings: the page may have been opened before they changed."""
+        p = handlers.preferences()
+        choices, _, _, _ = handlers.asr_options(p["provider"])
+        enabled, reason = handlers.asr_status(p["asr_method"])
+        note = dependency_message(p["tts_model"])
+        return (
+            gr.update(value=p["provider"]),
+            gr.update(choices=model_choices(p["provider"]), value=p["model"]),
+            p["provider"],
+            gr.update(choices=choices, value=p["asr_method"]),
+            *mic_updates(enabled, reason),
+            gr.update(choices=conversation_type_choices(storage), value=p["conv_type"]),
+            gr.update(value=p["partner"]),
+            gr.update(value=p["level"]),
+            gr.update(value=p["tts_model"]),
+            gr.update(value=note, visible=bool(note)),
+            gr.update(choices=voice_choices(p["tts_model"]), value=p["voice"]),
+            gr.update(value=p["speed"]),
+            gr.update(value=p["autoplay"]),
+            gr.update(value=p["show_rom"]),
+            gr.update(value=p["show_en"]),
+        )
+
+    page_load = {
+        "fn": on_page_load,
+        "outputs": [
+            provider, model, previous_provider, asr_method, *mic_outputs, conv_type,
+            partner, level, tts_model, tts_note, voice, speed, autoplay, show_rom, show_en,
+        ],
+        "queue": False,
+    }
+
     return PracticeTab(
         state=state, version=version, chatbot=chatbot, text=text, conv_type=conv_type,
         partner=partner, level=level, provider=provider, model=model,
         show_rom=show_rom, show_en=show_en, tts_model=tts_model, tts_note=tts_note,
         voice=voice, speed=speed, autoplay=autoplay, now_playing=now_playing,
         asr_method=asr_method, mic=mic, error_outputs=error_outputs,
-        keyword_buttons=keyword_buttons, handlers=handlers,
+        keyword_buttons=keyword_buttons, page_load=page_load, handlers=handlers,
     )
