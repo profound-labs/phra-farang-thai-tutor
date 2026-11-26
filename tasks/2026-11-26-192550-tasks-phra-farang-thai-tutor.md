@@ -44,7 +44,7 @@ Other:
 
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
-- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_export.py` - Unit tests, one file per module.
+- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_export.py` - Unit tests, one file per module.
 - `tests/test_prompts.py` - Every built-in type × partner × level renders; placeholders, stray braces, section order, the Typhoon suffix, NFC data files, the output-format example is valid JSON with every key.
 - `tests/test_resources.py` - Every packaged data file loads.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
@@ -251,12 +251,12 @@ Update the file after completing each sub-task, not just after completing an ent
   - the system prompt alone is about 13–14k characters (~4k tokens), almost all of `TYPHOON_PROMPT_BUDGET_CHARS = 14000`; when writing `trim_history`, budget the history separately from the system prompt (or count tokens more realistically), so a few turns of history always fit (PRD Open Question 1b)
   - errors: `openai.RateLimitError` → rate_limit, `openai.AuthenticationError` → auth, `openai.APIConnectionError` → network
 
-- [ ] 4.1 Write `models.py` with NFC normalisation.
-- [ ] 4.2 Write `llm/parsing.py`, with `tests/test_llm_parsing.py` (code fences, text before the JSON, nested braces, invalid input, validation errors, NFC).
-- [ ] 4.3 Write `llm/base.py` (`LLMError`, `generate_turn` with retry, `friendly_error`).
-- [ ] 4.4 Write `llm/gemini.py`, with `tests/test_llm_gemini.py`: a fake client records `generate_content` calls; check the history roles, the system instruction, `response_schema`, the audio part, the `parsed` and text fallback, and the error mapping.
-- [ ] 4.5 Write `llm/typhoon.py`, with `tests/test_llm_typhoon.py`: a fake OpenAI client; check `max_tokens`, `extra_body`, the message order, trimming (keeps the latest turns, always keeps the system prompt), `audio_path` refused, and the error mapping.
-- [ ] 4.6 Add to `tests/test_llm_parsing.py` (or `test_llm_base.py`): `generate_turn` retries once and then succeeds; it fails after two bad replies with `raw_text` set; `friendly_error` includes the other-provider hint for a rate limit.
+- [x] 4.1 Write `models.py` with NFC normalisation.
+- [x] 4.2 Write `llm/parsing.py`, with `tests/test_llm_parsing.py` (code fences, text before the JSON, nested braces, invalid input, validation errors, NFC).
+- [x] 4.3 Write `llm/base.py` (`LLMError`, `generate_turn` with retry, `friendly_error`).
+- [x] 4.4 Write `llm/gemini.py`, with `tests/test_llm_gemini.py`: a fake client records `generate_content` calls; check the history roles, the system instruction, `response_schema`, the audio part, the `parsed` and text fallback, and the error mapping.
+- [x] 4.5 Write `llm/typhoon.py`, with `tests/test_llm_typhoon.py`: a fake OpenAI client; check `max_tokens`, `extra_body`, the message order, trimming (keeps the latest turns, always keeps the system prompt), `audio_path` refused, and the error mapping.
+- [x] 4.6 Add to `tests/test_llm_parsing.py` (or `test_llm_base.py`): `generate_turn` retries once and then succeeds; it fails after two bad replies with `raw_text` set; `friendly_error` includes the other-provider hint for a rate limit.
 
 ### 5.0 Session logic and Practice tab: text conversation (`session.py`, `ui/render.py`, `ui/practice.py`)
 
