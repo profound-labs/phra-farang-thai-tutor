@@ -1,0 +1,13 @@
+.venv/
+.env
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+# Local data, audio and exports, if a data dir is pointed into the repo
+data-local/
+exports/
+*.sqlite3

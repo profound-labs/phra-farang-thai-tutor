@@ -6,14 +6,15 @@ PRD: `tasks/2026-11-26-192550-prd---phra-farang-thai-tutor.md`
 
 Package (`src/phra_farang_thai_tutor/`):
 
-- `pyproject.toml` - Package metadata, dependencies, the `phra-farang-thai-tutor` console script, pytest config. Build backend: hatchling.
+- `pyproject.toml` - Package metadata, dependencies, the `phra-farang-thai-tutor` console script, pytest and pyright config. Build backend: hatchling.
 - `src/phra_farang_thai_tutor/__init__.py` - The package version.
 - `src/phra_farang_thai_tutor/__main__.py` - `python -m phra_farang_thai_tutor` → `app.main()`.
 - `src/phra_farang_thai_tutor/app.py` - `main()`: load config, set up storage, TTS and the UI, then launch (local vs Colab).
 - `src/phra_farang_thai_tutor/settings.py` - Every user-tunable constant: model lists, TTS models and voices, paths, Typhoon parameters, Anki IDs, server settings.
-- `src/phra_farang_thai_tutor/config.py` - Colab detection, secrets, the data directory and Drive mount, the `Config` dataclass.
+- `src/phra_farang_thai_tutor/config.py` - Colab detection, `.env` loading, secrets, the data directory and Drive mount, the `Config` dataclass.
 - `src/phra_farang_thai_tutor/storage.py` - The SQLite schema, migrations, and the `Storage` class with its create/read/update/delete (CRUD) methods.
-- `src/phra_farang_thai_tutor/resources.py` - `load_text(name)` and `load_toml(name)` helpers over `importlib.resources`, for the files in `data/`.
+- `src/phra_farang_thai_tutor/resources.py` - `load_text(name)` and `load_toml(name)` helpers over `importlib.resources`, for the files in `data/`; `load_package_text` for other package files (`ui/styles.css`).
+- `src/phra_farang_thai_tutor/data/prompts/.gitkeep` - Keeps the empty folder in git; remove it once 3.0 adds the prompt files.
 - `src/phra_farang_thai_tutor/prompts.py` - Builds system prompts from the data files.
 - `src/phra_farang_thai_tutor/models.py` - Pydantic models: `TurnResult`, `Correction`, `Suggestion`, `Keyword`, `ChatMessage`, `VocabEntry`.
 - `src/phra_farang_thai_tutor/llm/__init__.py` - Exports `generate_turn`, `LLMError` and `friendly_error`.
@@ -26,7 +27,7 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/vocab.py` - `keyword_to_vocab`, the duplicate-merge rule, filtering helpers.
 - `src/phra_farang_thai_tutor/export.py` - Anki `.apkg` (genanki) and CSV export.
 - `src/phra_farang_thai_tutor/session.py` - Conversation state, `start_conversation`, `send_message`, `load_conversation_state`. The logic the Practice tab and History tab share, kept out of the UI so it can be tested.
-- `src/phra_farang_thai_tutor/ui/__init__.py` - `build_ui(config, storage, tts)`, which puts the tabs together.
+- `src/phra_farang_thai_tutor/ui/__init__.py` - `build_ui(config, storage, tts)`, which puts the tabs together; the status bar; `launch_kwargs`, which passes `css`/`head` to `launch()` on Gradio 6 (they go to `Blocks()` on Gradio 5).
 - `src/phra_farang_thai_tutor/ui/render.py` - `render_turn_html`, `render_chat` (HTML escaping, toggles).
 - `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab.
 - `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab (table, edit form, export).
@@ -45,9 +46,10 @@ Other:
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: a temporary data dir, a fresh `Storage`, fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
 - `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_export.py` - Unit tests, one file per module.
+- `tests/test_resources.py` - Every packaged data file loads; files not written yet are strict xfails.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
 - `README.md` - Setup and usage locally and on Colab, the Open-in-Colab badge, credits.
-- `.gitignore` - `.venv/`, `__pycache__/`, `dist/`, local data and exports.
+- `.gitignore` - `.venv/`, `.env`, `__pycache__/`, `dist/`, local data and exports.
 
 ### Notes
 
@@ -99,7 +101,7 @@ Update the file after completing each sub-task, not just after completing an ent
   - `get_secret(name, aliases=()) -> str | None`: on Colab, `google.colab.userdata.get` with every exception caught; then `os.environ`
   - `resolve_data_dir(in_colab, mount_drive, drive_mounter=None) -> (Path, drive_ok, warnings)`. The `drive_mounter` parameter can be replaced in tests.
   - `@dataclass Config(in_colab, gemini_key, typhoon_key, hf_token, data_dir, drive_ok, warnings)`, with `db_path`, `audio_dir` and `exports_dir` properties
-  - `load_config(mount_drive=True) -> Config`, which sets `os.environ["HF_TOKEN"]` when the token is found
+  - `load_config(mount_drive=True) -> Config`, which first loads `./.env` if present (without overriding variables already set), and sets `os.environ["HF_TOKEN"]` when the token is found
 - `app.main(mount_drive: bool = True, share: bool | None = None)`: `load_config()` → `Storage` → `TTSManager` → `build_ui()` → `demo.launch(...)`.
   - **Colab:** `share=COLAB_SHARE`, `debug=True`, so the cell keeps running and shows logs.
   - **Local:** `server_name`/`server_port`.
@@ -108,24 +110,25 @@ Update the file after completing each sub-task, not just after completing an ent
   - cell 1: `!pip install -q "git+https://github.com/<owner>/<repo>@main"`
   - cell 2: `from phra_farang_thai_tutor.app import main` and then `main()`
 
-- [ ] 1.1 Create the `src/phra_farang_thai_tutor/` package with `__init__.py` (holding `__version__`), `__main__.py`, `pyproject.toml`, `.gitignore`, and empty `data/`, `data/prompts/`, `llm/` and `ui/` directories (with `__init__.py` files where they are packages).
-- [ ] 1.2 Write `settings.py` with all the constants listed above. Generate the two Anki IDs once with `random.randrange(1 << 30, 1 << 31)` and hard-code them.
-- [ ] 1.3 Write `config.py`: `is_colab`, `get_secret` (`OPENTYPHOON_API_KEY` also accepts `TYPHOON_API_KEY`), `resolve_data_dir`, `Config` and `load_config`.
+- [x] 1.1 Create the `src/phra_farang_thai_tutor/` package with `__init__.py` (holding `__version__`), `__main__.py`, `pyproject.toml`, `.gitignore`, and empty `data/`, `data/prompts/`, `llm/` and `ui/` directories (with `__init__.py` files where they are packages).
+- [x] 1.2 Write `settings.py` with all the constants listed above. Generate the two Anki IDs once with `random.randrange(1 << 30, 1 << 31)` and hard-code them.
+- [x] 1.3 Write `config.py`: `is_colab`, `get_secret` (`OPENTYPHOON_API_KEY` also accepts `TYPHOON_API_KEY`), `resolve_data_dir`, `Config` and `load_config`.
   - **Drive:** on Colab, mount Drive and use `MyDrive/PhraFarangThaiTutor/`. If mounting fails, use `/content/PhraFarangThaiTutor/` and add a warning that data won't persist.
   - **Local:** use `LOCAL_DATA_DIR`.
   - **Folders:** create `audio/` and `exports/`.
   - **No keys:** if neither LLM key is found, add a warning explaining how to set one locally and on Colab.
-- [ ] 1.4 Write `resources.py`: `load_text(relpath)` and `load_toml(relpath)`, using `importlib.resources.files("phra_farang_thai_tutor") / "data" / relpath` and `tomllib`.
-- [ ] 1.5 Write a minimal `ui/__init__.py` `build_ui(config, storage=None, tts=None)`: `gr.Blocks` with the title, `styles.css` loaded via `resources`, a Google Fonts `<link>` for Sarabun/Noto Sans Thai in `head`, a status bar (which providers have keys, the DB path, the Drive status, warnings), and empty Practice, Vocabulary, History and Conversation types tabs.
-- [ ] 1.6 Write `app.main()` with the local and Colab launch branches. Check that both `phra-farang-thai-tutor` and `python -m phra_farang_thai_tutor` work.
-- [ ] 1.7 Create `notebooks/colab.ipynb` (valid nbformat 4 JSON with the Markdown cell and the two code cells) and a first `README.md` with the Open-in-Colab badge: `https://colab.research.google.com/github/<owner>/<repo>/blob/main/notebooks/colab.ipynb`.
-- [ ] 1.8 Write `tests/conftest.py` (`tmp_data_dir`, `clean_env`) and `tests/test_config.py`:
+- [x] 1.4 Write `resources.py`: `load_text(relpath)` and `load_toml(relpath)`, using `importlib.resources.files("phra_farang_thai_tutor") / "data" / relpath` and `tomllib`.
+- [x] 1.5 Write a minimal `ui/__init__.py` `build_ui(config, storage=None, tts=None)`: `gr.Blocks` with the title, `styles.css` loaded via `resources`, a Google Fonts `<link>` for Sarabun/Noto Sans Thai in `head`, a status bar (which providers have keys, the DB path, the Drive status, warnings), and empty Practice, Vocabulary, History and Conversation types tabs.
+- [x] 1.6 Write `app.main()` with the local and Colab launch branches. Check that both `phra-farang-thai-tutor` and `python -m phra_farang_thai_tutor` work.
+- [x] 1.7 Create `notebooks/colab.ipynb` (valid nbformat 4 JSON with the Markdown cell and the two code cells) and a first `README.md` with the Open-in-Colab badge: `https://colab.research.google.com/github/<owner>/<repo>/blob/main/notebooks/colab.ipynb`.
+- [x] 1.8 Write `tests/conftest.py` (`tmp_data_dir`, `clean_env`) and `tests/test_config.py`:
   - `get_secret` with an env var and with an alias; a missing key returns None
   - `resolve_data_dir` locally with a tmp path, and in Colab mode with a fake mounter, both when it succeeds and when it fails (fallback plus warning)
   - `HF_TOKEN` is exported
+  - `.env` parsing; keys and the data dir are read from `.env`; the environment overrides `.env`
   - importing the package has no side effects (no Drive, no gradio launch)
-- [ ] 1.9 Add `tests/test_resources.py`, checking that every expected data file loads. Mark it xfail until 3.0 adds the files, or add placeholder files now.
-- [ ] 1.10 Check: create a venv, `pip install -e ".[dev]"`, `python -m pytest` passes, and the app opens with a correct status bar. Check the disk space first (see Notes).
+- [x] 1.9 Add `tests/test_resources.py`, checking that every expected data file loads. Mark it xfail until 3.0 adds the files, or add placeholder files now.
+- [x] 1.10 Check: create a venv, `pip install -e ".[dev]"`, `python -m pytest` passes, and the app opens with a correct status bar. Check the disk space first (see Notes).
 
 ### 2.0 SQLite storage layer (`storage.py`)
 

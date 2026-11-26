@@ -1,0 +1,95 @@
+"""User-tunable constants. Edit these to change models, voices, paths and server settings."""
+
+# --- LLM providers -----------------------------------------------------------
+
+PROVIDER_GEMINI = "gemini"
+PROVIDER_TYPHOON = "typhoon"
+
+# Display labels for the provider dropdown, in order of preference for the default.
+PROVIDER_LABELS = {
+    PROVIDER_GEMINI: "Gemini",
+    PROVIDER_TYPHOON: "Typhoon",
+}
+
+# The first entry in each list is the default model. Free-tier availability changes over time.
+GEMINI_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+]
+
+TYPHOON_MODELS = [
+    "typhoon-v2.5-30b-a3b-instruct",  # 128K context
+    "typhoon-v2.1-12b-instruct",  # 56K context
+]
+
+MODELS_BY_PROVIDER = {
+    PROVIDER_GEMINI: GEMINI_MODELS,
+    PROVIDER_TYPHOON: TYPHOON_MODELS,
+}
+
+TYPHOON_BASE_URL = "https://api.opentyphoon.ai/v1"
+TYPHOON_ASR_MODEL = "typhoon-asr-realtime"
+
+# The API default is 150 tokens, far too short for the JSON reply.
+TYPHOON_MAX_TOKENS = 2048
+# The 8192-token limit is shared between the prompt and the reply, so long histories are
+# trimmed to the most recent turns. Measured in characters as a rough proxy for tokens.
+TYPHOON_PROMPT_BUDGET_CHARS = 14000
+TYPHOON_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "repetition_penalty": 1.05}
+
+# --- Text-to-speech (PyThaiTTS) -----------------------------------------------
+
+# Model name -> available voices and output sample rate. Single-voice models use [None].
+TTS_MODELS = {
+    "fastthaig2p": {"voices": ["thai_som"], "sample_rate": 24000},
+    "makham": {"voices": ["newvoice_female", "newvoice_male"], "sample_rate": 24000},
+    "makham_paradee": {"voices": [None], "sample_rate": 24000},
+    "vachana": {"voices": ["th_f_1", "th_m_1", "th_f_2", "th_m_2"], "sample_rate": 22050},
+    "khanomtan": {"voices": ["Linda"], "sample_rate": 16000},
+    "lunarlist_onnx": {"voices": [None], "sample_rate": 22050},
+}
+
+DEFAULT_TTS_MODEL = "fastthaig2p"
+DEFAULT_VOICE = "thai_som"
+
+TTS_SPEED_MIN = 0.5
+TTS_SPEED_MAX = 1.5
+TTS_SPEED_DEFAULT = 1.0
+
+# --- Paths and storage -------------------------------------------------------
+
+DRIVE_MOUNT = "/content/drive"
+DRIVE_FOLDER = "PhraFarangThaiTutor"
+# Used on Colab when Drive can't be mounted; data there is lost when the runtime resets.
+COLAB_FALLBACK_DIR = "/content/PhraFarangThaiTutor"
+LOCAL_DATA_DIR = "~/.local/share/phra-farang-thai-tutor"
+# Overrides LOCAL_DATA_DIR when set in the environment.
+DATA_DIR_ENV = "PHRA_FARANG_DATA_DIR"
+DB_FILENAME = "phra_farang_thai_tutor.sqlite3"
+AUDIO_SUBDIR = "audio"
+EXPORTS_SUBDIR = "exports"
+
+# --- Conversation defaults ---------------------------------------------------
+
+DEFAULT_LEVEL = "beginner"
+DEFAULT_PARTNER = "lay_supporter"
+
+# --- Server ------------------------------------------------------------------
+
+SERVER_NAME = "127.0.0.1"
+SERVER_PORT = 7860
+# Colab needs a share link: the microphone only works over HTTPS.
+COLAB_SHARE = True
+
+# --- Anki export -------------------------------------------------------------
+
+# Fixed IDs, so re-importing an export updates the existing notes instead of duplicating them.
+ANKI_MODEL_ID = 1482689626
+ANKI_DECK_ID = 1836151023
+ANKI_DECK_NAME = "Phra Farang Thai"
+ANKI_MODEL_NAME = "Phra Farang Thai"
+
+# --- Repository --------------------------------------------------------------
+
+# Placeholder until the public repo exists (PRD Open Question 8).
+GITHUB_REPO = "<owner>/<repo>"

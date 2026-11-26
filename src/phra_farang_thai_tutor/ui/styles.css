@@ -1,0 +1,24 @@
+/* Thai text: a font that renders Thai well, larger than the English. */
+.thai {
+  font-family: "Sarabun", "Noto Sans Thai", sans-serif;
+  font-size: 1.4em;
+  line-height: 1.6;
+}
+
+.status-bar {
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+
+.status-bar code {
+  font-size: 0.95em;
+}
+
+.status-warning {
+  margin-top: 0.3em;
+  padding: 0.4em 0.6em;
+  border-radius: 6px;
+  font-size: 0.85em;
+  background: rgba(255, 170, 0, 0.15);
+  border: 1px solid rgba(255, 170, 0, 0.5);
+}

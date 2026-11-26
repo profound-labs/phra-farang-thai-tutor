@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "phra-farang-thai-tutor"
+dynamic = ["version"]
+description = "Thai conversation practice for Western Buddhist monks, with an AI partner, TTS and Anki export."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# Lower bounds only, so installing on Colab keeps the versions it already has.
+dependencies = [
+    "gradio>=5",
+    "google-genai>=1.0",
+    "openai>=1",
+    "pythaitts",
+    "genanki>=0.13",
+    "numpy",
+    "soundfile",
+    "librosa",
+    "pydantic>=2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+phra-farang-thai-tutor = "phra_farang_thai_tutor.app:main"
+
+[tool.hatch.version]
+path = "src/phra_farang_thai_tutor/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/phra_farang_thai_tutor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
