@@ -1,0 +1,221 @@
+"""Export the vocabulary bank: an Anki `.apkg` package with audio (genanki), and CSV.
+
+The note type and deck have fixed ids (`settings.ANKI_MODEL_ID`, `ANKI_DECK_ID`) and each
+note's GUID comes from its Thai text, so importing a newer export into Anki updates the
+existing notes instead of duplicating them.
+"""
+
+from __future__ import annotations
+
+import csv
+import html
+import logging
+import re
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from phra_farang_thai_tutor import settings
+from phra_farang_thai_tutor.storage import split_tags
+from phra_farang_thai_tutor.vocab import audio_file
+
+logger = logging.getLogger(__name__)
+
+ANKI_FIELDS = [
+    "Thai",
+    "Romanisation",
+    "English",
+    "PartOfSpeech",
+    "MonasticTerm",
+    "ExampleThai",
+    "ExampleEnglish",
+    "Tags",
+    "Audio",
+]
+
+THAI_TO_ENGLISH = {
+    "name": "Thai → English",
+    "qfmt": '<div class="thai">{{Thai}}</div>{{Audio}}',
+    "afmt": (
+        '{{FrontSide}}<hr id=answer>'
+        '<div class="romanisation">{{Romanisation}}</div>'
+        '<div class="english">{{English}}</div>'
+        '<div class="pos">{{PartOfSpeech}}{{#MonasticTerm}} · monastic{{/MonasticTerm}}</div>'
+        '<div class="example"><div class="thai-small">{{ExampleThai}}</div>'
+        '<div>{{ExampleEnglish}}</div></div>'
+    ),
+}
+
+ENGLISH_TO_THAI = {
+    "name": "English → Thai",
+    "qfmt": '<div class="english">{{English}}</div>',
+    "afmt": (
+        '{{FrontSide}}<hr id=answer>'
+        '<div class="thai">{{Thai}}</div>'
+        '<div class="romanisation">{{Romanisation}}</div>'
+        "{{Audio}}"
+        '<div class="example"><div class="thai-small">{{ExampleThai}}</div>'
+        '<div>{{ExampleEnglish}}</div></div>'
+    ),
+}
+
+ANKI_CSS = """\
+.card {
+  font-family: "Sarabun", "Noto Sans Thai", sans-serif;
+  font-size: 20px;
+  text-align: center;
+  color: black;
+  background-color: white;
+}
+.nightMode.card { color: #eee; background-color: #222; }
+.thai { font-size: 2em; line-height: 1.5; }
+.thai-small { font-size: 1.3em; }
+.romanisation { font-style: italic; margin-top: 0.3em; }
+.english { margin-top: 0.3em; }
+.pos { font-size: 0.75em; opacity: 0.7; margin-top: 0.3em; }
+.example { margin-top: 1em; font-size: 0.9em; }
+"""
+
+CSV_HEADERS = [
+    "Thai",
+    "Romanisation",
+    "English",
+    "PartOfSpeech",
+    "MonasticTerm",
+    "ExampleThai",
+    "ExampleEnglish",
+    "ConversationType",
+    "Tags",
+    "Added",
+]
+
+AudioResolver = Callable[[dict[str, Any]], "Path | str | None"]
+
+
+def export_path(exports_dir: str | Path, ext: str, now: datetime | None = None) -> Path:
+    """`exports/phra-farang-thai-YYYYMMDD-HHMMSS.<ext>`."""
+    stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    return Path(exports_dir) / f"phra-farang-thai-{stamp}.{ext.lstrip('.')}"
+
+
+def build_anki_model() -> Any:
+    import genanki
+
+    return genanki.Model(
+        settings.ANKI_MODEL_ID,
+        settings.ANKI_MODEL_NAME,
+        fields=[{"name": name} for name in ANKI_FIELDS],
+        templates=[THAI_TO_ENGLISH, ENGLISH_TO_THAI],
+        css=ANKI_CSS,
+    )
+
+
+def note_guid(entry: dict[str, Any]) -> str:
+    """Stable across exports, so a re-import updates the note."""
+    import genanki
+
+    return genanki.guid_for(entry["thai"].strip())
+
+
+def anki_tags(tags: str | None) -> list[str]:
+    """Anki tags cannot contain spaces: `"alms round"` -> `"alms_round"`."""
+    return [re.sub(r"\s+", "_", t) for t in split_tags(tags)]
+
+
+def _field(value: Any) -> str:
+    """Anki fields are HTML: escape the text and keep line breaks."""
+    return html.escape(str(value or "")).replace("\n", "<br>")
+
+
+def _audio_for(
+    entry: dict[str, Any], data_dir: str | Path, audio_resolver: AudioResolver | None
+) -> tuple[Path | None, str]:
+    """The entry's audio file, made by `audio_resolver` if missing. `(path, warning)`."""
+    path = audio_file(entry, data_dir)
+    if path is not None:
+        return path, ""
+    if audio_resolver is None:
+        return None, f"{entry['thai']}: no audio file"
+    try:
+        resolved = audio_resolver(entry)
+    except Exception as e:  # a TTS failure must not stop the export
+        logger.warning("Audio for %r failed: %s", entry.get("thai"), e)
+        return None, f"{entry['thai']}: no audio ({e})"
+    if resolved and Path(resolved).is_file():
+        return Path(resolved), ""
+    return None, f"{entry['thai']}: no audio file"
+
+
+def export_apkg(
+    entries: list[dict[str, Any]],
+    data_dir: str | Path,
+    out_path: str | Path,
+    audio_resolver: AudioResolver | None = None,
+) -> tuple[Path, list[str]]:
+    """Write the entries as an Anki package. Returns `(path, warnings)`; an entry whose
+    audio can't be found or made is exported without audio and named in the warnings."""
+    import genanki
+
+    model = build_anki_model()
+    deck = genanki.Deck(settings.ANKI_DECK_ID, settings.ANKI_DECK_NAME)
+    media: dict[str, Path] = {}
+    warnings: list[str] = []
+
+    for entry in entries:
+        if not (entry.get("thai") or "").strip():
+            continue
+        audio, warning = _audio_for(entry, data_dir, audio_resolver)
+        if warning:
+            warnings.append(warning)
+        sound = ""
+        if audio is not None:
+            media.setdefault(audio.name, audio.resolve())
+            sound = f"[sound:{audio.name}]"
+        fields = [
+            _field(entry.get("thai", "").strip()),
+            _field(entry.get("romanisation")),
+            _field(entry.get("english")),
+            _field(entry.get("part_of_speech")),
+            "yes" if entry.get("is_monastic_term") else "",
+            _field(entry.get("example_thai")),
+            _field(entry.get("example_english")),
+            _field(entry.get("tags")),
+            sound,
+        ]
+        deck.add_note(
+            genanki.Note(
+                model=model, fields=fields, guid=note_guid(entry), tags=anki_tags(entry.get("tags"))
+            )
+        )
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    package = genanki.Package(deck)
+    package.media_files = [str(p) for p in media.values()]
+    package.write_to_file(str(out))
+    return out, warnings
+
+
+def export_csv(entries: list[dict[str, Any]], out_path: str | Path) -> Path:
+    """UTF-8 CSV with a BOM (so spreadsheets read the Thai correctly), a header row and
+    one row per entry. No audio."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(CSV_HEADERS)
+        for e in entries:
+            writer.writerow([
+                e.get("thai", ""),
+                e.get("romanisation", ""),
+                e.get("english", ""),
+                e.get("part_of_speech", ""),
+                "yes" if e.get("is_monastic_term") else "",
+                e.get("example_thai", ""),
+                e.get("example_english", ""),
+                e.get("conversation_type", ""),
+                ", ".join(split_tags(e.get("tags"))),
+                (e.get("created_at") or "")[:10],
+            ])
+    return out

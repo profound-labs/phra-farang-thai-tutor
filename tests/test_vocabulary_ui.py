@@ -134,3 +134,46 @@ def test_build_ui_has_vocabulary_tab(storage, tmp_data_dir):
     storage.seed_builtin_types(prompts.builtin_conversation_types())
     demo = build_ui(_config(tmp_data_dir), storage=storage, tts=FakeTTS(tmp_data_dir / "audio"))
     assert demo.vocabulary.handlers.storage is storage
+
+
+# --- export --------------------------------------------------------------------------
+
+
+def test_export_apkg_all_makes_missing_audio(handlers, storage, tmp_data_dir):
+    import zipfile
+
+    from phra_farang_thai_tutor.ui.vocabulary import EXPORT_APKG, SCOPE_ALL
+
+    storage.add_vocab({"thai": "สาธุ"})
+    storage.add_vocab({"thai": "ข้าว"})
+    path, info, warning = handlers.export(EXPORT_APKG, SCOPE_ALL, model="fastthaig2p")
+    assert warning == "" and "2 entries" in info
+    assert Path(path).parent == tmp_data_dir / "exports"
+    assert path.endswith(".apkg")
+    with zipfile.ZipFile(path) as z:
+        assert "collection.anki2" in z.namelist()
+    assert all(e["audio_path"] for e in storage.list_vocab())
+
+
+def test_export_csv_current_filter(handlers, storage):
+    from phra_farang_thai_tutor.ui.vocabulary import EXPORT_CSV, SCOPE_ALL, SCOPE_FILTER
+
+    storage.add_vocab({"thai": "สาธุ", "tags": "keep"})
+    storage.add_vocab({"thai": "ข้าว"})
+    path, _, _ = handlers.export(EXPORT_CSV, SCOPE_FILTER, tag="keep")
+    lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
+    assert len(lines) == 2 and lines[1].startswith("สาธุ")
+    path, _, _ = handlers.export(EXPORT_CSV, SCOPE_ALL, tag="keep")
+    assert len(Path(path).read_text(encoding="utf-8-sig").splitlines()) == 3
+
+
+def test_export_nothing_and_tts_failure(storage, tmp_data_dir):
+    from phra_farang_thai_tutor.ui.vocabulary import EXPORT_APKG, SCOPE_ALL
+
+    h = VocabularyHandlers(_config(tmp_data_dir), storage,
+                           FakeTTS(tmp_data_dir / "audio", fail="no model"))
+    assert h.export(EXPORT_APKG, SCOPE_ALL)[0] is None
+    storage.add_vocab({"thai": "สาธุ"})
+    path, info, warning = h.export(EXPORT_APKG, SCOPE_ALL, model="fastthaig2p")
+    assert path and info
+    assert "without audio" in warning and "no model" in warning

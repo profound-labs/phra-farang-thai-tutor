@@ -24,12 +24,12 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/speech.py` - Typhoon ASR transcription, `allowed_asr_methods`.
 - `src/phra_farang_thai_tutor/tts.py` - `TTSManager`: lazy PyThaiTTS loading, audio cache, speed.
 - `src/phra_farang_thai_tutor/vocab.py` - `keyword_to_vocab`, `merge_changes`/`merge_into_existing` (fill only empty fields), `ensure_audio` (paths relative to the data dir), `table_rows`, and `VocabService` (save a keyword, update an existing entry, save from the form with audio regenerated when the Thai changes, `audio_for`).
-- `src/phra_farang_thai_tutor/export.py` - Anki `.apkg` (genanki) and CSV export.
+- `src/phra_farang_thai_tutor/export.py` - Anki `.apkg` (genanki: fixed model/deck ids, GUID from the Thai, HTML-escaped fields, `[sound:]` audio, missing audio made by a resolver or listed as a warning) and CSV export (`utf-8-sig`), plus `export_path`.
 - `src/phra_farang_thai_tutor/session.py` - Conversation state, `start_conversation`, `send_text`, `load_conversation_state`. Re-sending the text of a failed request retries the stored user message instead of storing it again. The logic the Practice tab and History tab share, kept out of the UI so it can be tested.
 - `src/phra_farang_thai_tutor/ui/__init__.py` - `build_ui(config, storage, tts)`, which puts the tabs together; the status bar; `launch_kwargs`, which passes `css`/`head` to `launch()` on Gradio 6 (they go to `Blocks()` on Gradio 5).
 - `src/phra_farang_thai_tutor/ui/render.py` - `render_turn_html`, `render_chat`, `render_suggestion_html`, `render_keyword_html` (HTML escaping, toggles).
 - `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab. `PracticeHandlers` holds the logic (provider selection, new conversation, send) without Gradio components; `build_practice_tab` lays out the tab and returns a `PracticeTab` with the components other tabs need. A provider without a key is labelled "(no API key)" and selecting it is reverted with a warning (Gradio dropdowns can't disable a single choice). Errors go to an error panel under the chat that stays until closed and has a copy button, and are logged to the console. Defaults: `settings.DEFAULT_CONVERSATION_TYPE` (paying respects) and `DEFAULT_PARTNER` (senior monk). Keyword rows have Save and, for a word already in the bank whose keyword would fill empty fields, Update existing (`keyword_buttons`, exposed on `PracticeTab` for the History tab).
-- `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab: `VocabularyHandlers` (table, filters, form, save, delete, play) and `build_vocabulary_tab`, which uses the Practice tab's TTS model and voice; the table refreshes when the tab is opened.
+- `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab: `VocabularyHandlers` (table, filters, form, save, delete, play) and `build_vocabulary_tab`, which uses the Practice tab's TTS model and voice; the table refreshes when the tab is opened. The Export section (all entries or the current filter) writes to `exports/` and offers a download.
 - `src/phra_farang_thai_tutor/ui/history.py` - The History tab.
 - `src/phra_farang_thai_tutor/ui/conversation_types.py` - The custom conversation types tab.
 - `src/phra_farang_thai_tutor/ui/styles.css` - The Thai font, correction box and keyword rows.
@@ -378,15 +378,15 @@ Update the file after completing each sub-task, not just after completing an ent
 - File names: `exports/phra-farang-thai-{YYYYMMDD-HHMMSS}.apkg|.csv`.
 - UI: a scope radio ("All entries" / "Current filter") (PRD 4.11-60), **Export .apkg**, **Export CSV**, and a `gr.File` download.
 
-- [ ] 9.1 Write `export.py` (`build_anki_model`, `export_apkg`, `export_csv`).
-- [ ] 9.2 Write `tests/test_export.py`:
+- [x] 9.1 Write `export.py` (`build_anki_model`, `export_apkg`, `export_csv`).
+- [x] 9.2 Write `tests/test_export.py`:
   - the `.apkg` is a zip containing `collection.anki2` and the media files
   - the model has two templates
   - the GUID stays the same between exports
   - a missing audio file gives a warning
   - the CSV reads back with the same Thai text and the right header
-- [ ] 9.3 Add the export section to `ui/vocabulary.py`.
-- [ ] 9.4 Manual check in Anki desktop: import, check both cards and the audio; edit a word, export again and re-import, and check the note is updated, not duplicated.
+- [x] 9.3 Add the export section to `ui/vocabulary.py`.
+- [x] 9.4 Manual check in Anki desktop: import, check both cards and the audio; edit a word, export again and re-import, and check the note is updated, not duplicated.
 
 ### 10.0 History tab and custom conversation types (`ui/history.py`, `ui/conversation_types.py`)
 

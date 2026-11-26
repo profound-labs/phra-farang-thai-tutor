@@ -1,4 +1,4 @@
-"""The Vocabulary tab: filters, the table of entries and the edit form.
+"""The Vocabulary tab: filters, the table of entries, the edit form and the export.
 
 `VocabularyHandlers` holds the logic without Gradio components, so it can be tested with a
 temporary `Storage` and a fake TTS. `build_vocabulary_tab` lays out the tab. The audio uses
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import gradio as gr
 
+from phra_farang_thai_tutor.export import export_apkg, export_csv, export_path
 from phra_farang_thai_tutor.vocab import (
     FORM_FIELDS,
     TABLE_HEADERS,
@@ -32,6 +33,11 @@ ALL_TAGS = ""
 ALL_TAGS_LABEL = "All tags"
 NEW_ENTRY_HEADING = "**New entry**"
 
+SCOPE_ALL = "All entries"
+SCOPE_FILTER = "Current filter"
+EXPORT_APKG = "apkg"
+EXPORT_CSV = "csv"
+
 
 def empty_form() -> dict[str, Any]:
     return {f: (False if f == "is_monastic_term" else "") for f in FORM_FIELDS}
@@ -48,6 +54,7 @@ class VocabularyHandlers:
 
     def __init__(self, config: Config, storage: Storage, tts: TTSManager | Any = None):
         self.storage = storage
+        self.exports_dir = config.exports_dir
         self.service = VocabService(storage, tts, config.data_dir)
 
     def table(self, search: str = "", tag: str = ALL_TAGS, monastic_only: bool = False) -> TableData:
@@ -55,6 +62,54 @@ class VocabularyHandlers:
             search=search or None, tag=tag or None, monastic_only=bool(monastic_only)
         )
         return TableData(table_rows(entries), [e["id"] for e in entries])
+
+    def export(
+        self,
+        kind: str,
+        scope: str,
+        search: str = "",
+        tag: str = ALL_TAGS,
+        monastic_only: bool = False,
+        model: str = "",
+        voice: str | None = None,
+    ) -> tuple[str | None, str, str]:
+        """Export to `exports/` as `.apkg` (with audio) or `.csv`.
+
+        `scope` is `SCOPE_ALL` or `SCOPE_FILTER` (the table's current filters). Missing
+        audio is made with the given TTS model and voice. Returns `(path, info, warning)`;
+        path is None when nothing was exported.
+        """
+        if scope == SCOPE_FILTER:
+            entries = self.storage.list_vocab(
+                search=search or None, tag=tag or None, monastic_only=bool(monastic_only)
+            )
+        else:
+            entries = self.storage.list_vocab()
+        if not entries:
+            return None, "", "Nothing to export: no entries match."
+        out = export_path(self.exports_dir, kind)
+        try:
+            if kind == EXPORT_APKG:
+
+                def resolver(entry: dict[str, Any]) -> Any:
+                    return self.service.audio_for(entry["id"], model, voice)
+
+                path, warnings = export_apkg(
+                    entries, self.service.data_dir, out,
+                    audio_resolver=resolver if self.service.tts else None,
+                )
+            else:
+                path, warnings = export_csv(entries, out), []
+        except Exception as e:  # report, don't crash the UI
+            logger.warning("Export failed: %s", e)
+            return None, "", f"Export failed: {e}"
+        info = f"Exported {len(entries)} entries to {path}"
+        warning = ""
+        if warnings:
+            shown = "; ".join(warnings[:5])
+            more = f" (and {len(warnings) - 5} more)" if len(warnings) > 5 else ""
+            warning = f"{len(warnings)} entries exported without audio: {shown}{more}"
+        return str(path), info, warning
 
     def tag_choices(self) -> list[tuple[str, str]]:
         return [(ALL_TAGS_LABEL, ALL_TAGS)] + [(t, t) for t in self.storage.list_tags()]
@@ -193,6 +248,14 @@ def build_vocabulary_tab(
     status = gr.Markdown("")
     player = gr.Audio(label="Vocabulary audio", interactive=False, autoplay=True)
 
+    with gr.Accordion("Export", open=True, elem_classes=["vocab-export"]):
+        with gr.Row(equal_height=True):
+            scope = gr.Radio([SCOPE_ALL, SCOPE_FILTER], value=SCOPE_ALL, label="Export", scale=2)
+            apkg_btn = gr.Button("Export .apkg (Anki, with audio)", scale=1)
+            csv_btn = gr.Button("Export CSV", scale=1)
+        export_status = gr.Markdown("")
+        export_file = gr.File(label="Download", interactive=False)
+
     tts_inputs = [practice.tts_model, practice.voice]
     filters = [search, tag, monastic]
 
@@ -290,6 +353,24 @@ def build_vocabulary_tab(
 
     play_btn.click(
         on_play, inputs=[selected, *tts_inputs, *form_inputs], outputs=[player, status]
+    )
+
+    def on_export(kind, scope_value, search_value, tag_value, monastic_value, model, voice_value):
+        if kind == EXPORT_APKG:
+            gr.Info("Exporting … missing audio is generated first, which can take a while.")
+        path, info, warning = handlers.export(
+            kind, scope_value, search_value, tag_value, monastic_value, model, voice_value
+        )
+        return (path if path else None), _status(info, warning)
+
+    export_inputs = [scope, *filters, *tts_inputs]
+    apkg_btn.click(
+        lambda *a: on_export(EXPORT_APKG, *a), inputs=export_inputs,
+        outputs=[export_file, export_status],
+    )
+    csv_btn.click(
+        lambda *a: on_export(EXPORT_CSV, *a), inputs=export_inputs,
+        outputs=[export_file, export_status],
     )
 
     return VocabularyTab(
