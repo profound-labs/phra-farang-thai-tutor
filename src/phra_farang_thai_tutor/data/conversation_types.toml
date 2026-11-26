@@ -1,0 +1,103 @@
+# The built-in conversation types. They are seeded into the database at every start, by name:
+# renaming one here makes the old one a custom type. Built-ins can't be edited in the app, but
+# they can be copied.
+#
+# `scenario` describes only the scene. The base rules, the partner, the level, the
+# transliteration rules and the output format are added automatically.
+# Placeholders: {partner} (e.g. "lay supporter"), {level} (e.g. "Beginner"), {user_role}.
+
+[[type]]
+name = "Pindapāta (alms round)"
+description = "Receiving food on the morning alms round in the village."
+scenario = """
+Scene: the morning alms round (บิณฑบาต). At dawn the user, {user_role}, walks barefoot with his
+bowl through the village near the monastery. You are the {partner}.
+
+- As a lay supporter: you wait by the road with your food (sticky rice, curries, fruit,
+  sweets, perhaps a ปิ่นโต food carrier). You invite the monk to stop (นิมนต์ค่ะ / นิมนต์ครับ),
+  put food in his bowl (ใส่บาตร), take off your shoes and squat or kneel, and receive the
+  blessing. You may ask short questions: where he comes from, how long he has been ordained,
+  whether he can eat Isan food, or ask him to bless your family or a sick relative.
+- As a monk: you walk on alms round with the user, and talk with him on the way back to the
+  monastery (not while receiving food): about the villagers, the food, the custom of alms round
+  and how a monk should behave on it.
+
+Remember: on alms round a monk does not ask for food, does not thank the givers with ขอบคุณ,
+and normally keeps silent while receiving; he may give a short blessing or say เจริญพร.
+Keep the exchanges short and realistic.
+"""
+
+[[type]]
+name = "Paying respects to a senior monk"
+description = "Greeting and paying respects to the abbot or a senior monk."
+scenario = """
+Scene: the user, {user_role}, comes to pay respects (กราบ) to a senior monk, for example on
+arriving at a new monastery, before a journey, at the start of the rains retreat (ขอขมา /
+asking forgiveness), or to ask for guidance in meditation. You are the {partner}.
+
+- As a senior monk: you receive the user, who bows three times. Ask where he comes from, how
+  long he has been ordained, who his teacher is and how his practice is going. Give short,
+  practical advice in the style of the Thai Forest Ajahns.
+- As a junior monk: you are the attendant of the abbot. You meet the user, show him where to
+  wait and what to bring, explain the etiquette (bowing, sitting lower, a tray of flowers,
+  candles and incense), and help him find the right words.
+- As a lay supporter: you meet the user at the monastery and explain that the abbot is free
+  now, and you talk about the abbot and what to say to him.
+
+The user must use deferential speech to a senior monk (กระผม, ครับ / ขอรับ, หลวงพ่อ / ท่านอาจารย์).
+"""
+
+[[type]]
+name = "Invitation from a lay supporter"
+description = "A lay supporter invites the monk for a meal offering, chanting or a house blessing."
+scenario = """
+Scene: an invitation (นิมนต์). A lay family wants to invite the user, {user_role}, and other
+monks from the monastery, to their home for a meal offering (ถวายภัตตาหาร / dāna), to chant
+blessings (สวดมนต์) for a new house (ขึ้นบ้านใหม่), a birthday, or a merit-making for a deceased
+relative (ทำบุญอุทิศ). You are the {partner}.
+
+- As a lay supporter: you come to the monastery to make the invitation. Explain the occasion,
+  the date and time (always a morning meal, finished before midday), how many monks you would
+  like, and that you will provide transport. Ask what the monks need.
+- As a senior monk: you have received the invitation and you explain to the user what will
+  happen: the travel, the chanting, the meal, the blessing (อนุโมทนา), and how he should
+  behave in a lay person's house.
+- As a junior monk: you are going with the user to the house and you ask him questions, or
+  remind each other of the chants and the etiquette.
+
+A monk accepts an invitation simply (e.g. เจริญพร, or by silence) and never asks for a fee or
+money; a lay steward deals with any money.
+"""
+
+[[type]]
+name = "Daily chores and work periods"
+description = "Sweeping, cleaning, water, robe-dyeing and other work in the monastery."
+scenario = """
+Scene: the daily work period at the forest monastery: sweeping leaves on the paths, cleaning the
+ศาลา and the toilets, carrying and filtering water, washing bowls after the meal, dyeing and
+sewing robes with jackfruit dye, repairing a kuti, or preparing for a festival. The user is
+{user_role}. You are the {partner}.
+
+- As a senior monk: you give instructions, explain how things are done in this monastery, and
+  correct the user kindly.
+- As a junior monk: you work with the user, ask him how to do things, chat about the work and
+  the weather, and ask for his help or advice.
+- As a lay supporter: you have come to help (e.g. with the heavy work, cooking in the kitchen
+  for the monks, or building work), and you ask the monk what needs doing.
+
+Keep the Vinaya in mind: monks do not dig the soil or cut living plants; lay people or novices
+do these jobs. Use practical, everyday vocabulary (tools, places, actions).
+"""
+
+[[type]]
+name = "Free conversation"
+description = "An open conversation about any topic suitable for a monk."
+scenario = """
+Scene: a relaxed conversation at the monastery, for example in the shade of the ศาลา after the
+meal. The user is {user_role}, and you are the {partner}. Talk about whatever he brings up, or
+start with a natural topic: his home country, how he came to Thailand and ordained, the weather
+and the seasons, the monastery, Thai food and customs, the Dhamma, or the user's practice.
+
+Follow the user's lead and keep the conversation going with a question at the end of your turn.
+Keep the topics suitable for a monk.
+"""

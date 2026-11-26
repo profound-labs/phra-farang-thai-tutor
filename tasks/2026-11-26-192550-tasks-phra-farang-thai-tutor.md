@@ -14,8 +14,7 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/config.py` - Colab detection, `.env` loading, secrets, the data directory and Drive mount, the `Config` dataclass.
 - `src/phra_farang_thai_tutor/storage.py` - The SQLite schema, migrations (`MIGRATIONS` hook), and the `Storage` class with its create/read/update/delete (CRUD) methods. Seeding renames a custom type that clashes with a built-in to "<name> (custom)", and demotes built-ins removed from the data file to custom types.
 - `src/phra_farang_thai_tutor/resources.py` - `load_text(name)` and `load_toml(name)` helpers over `importlib.resources`, for the files in `data/`; `load_package_text` for other package files (`ui/styles.css`).
-- `src/phra_farang_thai_tutor/data/prompts/.gitkeep` - Keeps the empty folder in git; remove it once 3.0 adds the prompt files.
-- `src/phra_farang_thai_tutor/prompts.py` - Builds system prompts from the data files. So far only `builtin_conversation_types()`, which returns `[]` while `conversation_types.toml` is missing.
+- `src/phra_farang_thai_tutor/prompts.py` - Builds system prompts from the data files: `builtin_conversation_types`, `partner_choices`/`level_choices` (`(label, key)` pairs), `render_scenario` (fills only the three placeholders, keeps other braces), `build_system_prompt` (accepts keys or labels), `OPENING_INSTRUCTION`, `USER_ROLE`.
 - `src/phra_farang_thai_tutor/models.py` - Pydantic models: `TurnResult`, `Correction`, `Suggestion`, `Keyword`, `ChatMessage`, `VocabEntry`.
 - `src/phra_farang_thai_tutor/llm/__init__.py` - Exports `generate_turn`, `LLMError` and `friendly_error`.
 - `src/phra_farang_thai_tutor/llm/base.py` - `LLMError`, the provider interface, `generate_turn` (sends to the right provider, retries).
@@ -38,7 +37,7 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/data/prompts/base_rules.md` - The user's role, the monastic register, Vinaya suitability.
 - `src/phra_farang_thai_tutor/data/prompts/partners.toml` - The descriptions of the senior monk, junior monk and lay supporter.
 - `src/phra_farang_thai_tutor/data/prompts/levels.toml` - The descriptions of Beginner, Intermediate and Advanced.
-- `src/phra_farang_thai_tutor/data/prompts/transliteration_rules.md` - The condensed Jayasaro scheme plus tone marks.
+- `src/phra_farang_thai_tutor/data/prompts/transliteration_rules.md` - The condensed Jayasaro scheme plus tone marks. Where the resource's table and word list disagree, it follows the table (`ua`, `au`), except `āi` for อาย (the table's `aī` looks like a typo) and `ō` for โอ (as in the word list), and finals are written k/t/p.
 - `src/phra_farang_thai_tutor/data/prompts/output_format.md` - The JSON reply schema and an example.
 
 Other:
@@ -46,7 +45,8 @@ Other:
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
 - `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_export.py` - Unit tests, one file per module.
-- `tests/test_resources.py` - Every packaged data file loads; files not written yet are strict xfails.
+- `tests/test_prompts.py` - Every built-in type × partner × level renders; placeholders, stray braces, section order, the Typhoon suffix, NFC data files, the output-format example is valid JSON with every key.
+- `tests/test_resources.py` - Every packaged data file loads.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
 - `README.md` - Setup and usage locally and on Colab, the Open-in-Colab badge, credits.
 - `.gitignore` - `.venv/`, `.env`, `__pycache__/`, `dist/`, local data and exports.
@@ -205,12 +205,12 @@ Update the file after completing each sub-task, not just after completing an ent
   - `USER_ROLE = "a Western bhikkhu (Buddhist monk) learning Thai"`
   - files are loaded once (`functools.cache`)
 
-- [ ] 3.1 Write `base_rules.md`, `partners.toml` and `levels.toml`, following PRD 4.4, with concrete register examples.
-- [ ] 3.2 Write `conversation_types.toml` for the 5 types: Pindapāta; greeting and paying respects to a senior monk; a lay supporter's invitation (dāna, chanting, house blessing); daily monastery chores; free conversation.
-- [ ] 3.3 Write `transliteration_rules.md` from `resources/transliteration.md`. Check each worked example against the resource's table, and add the tone marks.
-- [ ] 3.4 Write `output_format.md`. Its example romanisation must follow `transliteration_rules.md`.
-- [ ] 3.5 Write `prompts.py` as specified, and connect seeding in `app.main()`.
-- [ ] 3.6 Write `tests/test_prompts.py`:
+- [x] 3.1 Write `base_rules.md`, `partners.toml` and `levels.toml`, following PRD 4.4, with concrete register examples.
+- [x] 3.2 Write `conversation_types.toml` for the 5 types: Pindapāta; greeting and paying respects to a senior monk; a lay supporter's invitation (dāna, chanting, house blessing); daily monastery chores; free conversation.
+- [x] 3.3 Write `transliteration_rules.md` from `resources/transliteration.md`. Check each worked example against the resource's table, and add the tone marks.
+- [x] 3.4 Write `output_format.md`. Its example romanisation must follow `transliteration_rules.md`.
+- [x] 3.5 Write `prompts.py` as specified, and connect seeding in `app.main()`.
+- [x] 3.6 Write `tests/test_prompts.py`:
   - every built-in type renders for every partner × level
   - custom placeholders are filled, and stray braces are kept
   - the base rules, transliteration and output format are present for custom types too
@@ -248,6 +248,7 @@ Update the file after completing each sub-task, not just after completing an ent
   - `chat.completions.create(model=..., messages=..., max_tokens=TYPHOON_MAX_TOKENS, temperature=..., top_p=..., extra_body={"repetition_penalty": ...})`
   - `trim_history(system_prompt, history, budget_chars)` keeps the most recent turns that fit
   - `audio_path` raises `LLMError(unsupported)`
+  - the system prompt alone is about 13–14k characters (~4k tokens), almost all of `TYPHOON_PROMPT_BUDGET_CHARS = 14000`; when writing `trim_history`, budget the history separately from the system prompt (or count tokens more realistically), so a few turns of history always fit (PRD Open Question 1b)
   - errors: `openai.RateLimitError` → rate_limit, `openai.AuthenticationError` → auth, `openai.APIConnectionError` → network
 
 - [ ] 4.1 Write `models.py` with NFC normalisation.

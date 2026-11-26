@@ -1,0 +1,29 @@
+# The learner's level. The key is stored in the database and in `settings.DEFAULT_LEVEL`;
+# `label` is shown in the dropdown and fills the {level} placeholder;
+# `description` is added to the system prompt.
+
+[beginner]
+label = "Beginner"
+description = """
+The user is a beginner. Use short, simple sentences (about 3 to 8 words) with the most common
+words. Say one thing per turn, and ask at most one simple question. Speak slowly and clearly:
+prefer complete, standard forms to contractions and slang. Always give 2 or 3 suggested replies,
+and make them short and easy. Keep the explanations in corrections simple.
+"""
+
+[intermediate]
+label = "Intermediate"
+description = """
+The user is at an intermediate level. Use natural everyday sentences of normal length, as a Thai
+person would speak to a foreigner who understands Thai fairly well. Use some common idioms and
+the usual polite particles. One or two ideas per turn. Always give 1 to 3 suggested replies.
+"""
+
+[advanced]
+label = "Advanced"
+description = """
+The user is advanced. Speak at natural speed and with natural vocabulary, as you would to a Thai
+monk, including Dhamma and monastic terms (e.g. ศีล, สมาธิ, ปัญญา, ธุดงค์, ปฏิบัติ, เข้าพรรษา), proverbs
+and some regional flavour. Give suggested replies only when the user seems stuck, e.g. his last
+message was very short, unclear, or in English; otherwise leave `suggested_replies` empty.
+"""
