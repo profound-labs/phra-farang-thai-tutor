@@ -27,6 +27,11 @@ MODELS_BY_PROVIDER = {
     PROVIDER_TYPHOON: TYPHOON_MODELS,
 }
 
+# Recent google-genai versions default to the `v1` API, which rejects system instructions
+# ("Developer instruction is not enabled for api version v1"). Structured output and
+# system instructions need `v1beta`.
+GEMINI_API_VERSION = "v1beta"
+
 TYPHOON_BASE_URL = "https://api.opentyphoon.ai/v1"
 TYPHOON_ASR_MODEL = "typhoon-asr-realtime"
 
@@ -62,7 +67,9 @@ DRIVE_MOUNT = "/content/drive"
 DRIVE_FOLDER = "PhraFarangThaiTutor"
 # Used on Colab when Drive can't be mounted; data there is lost when the runtime resets.
 COLAB_FALLBACK_DIR = "/content/PhraFarangThaiTutor"
-LOCAL_DATA_DIR = "~/.local/share/phra-farang-thai-tutor"
+# Relative to the folder the app is started from (the project folder, where `.env` is read
+# too). `.gitignore` excludes it.
+LOCAL_DATA_DIR = "data-local"
 # Overrides LOCAL_DATA_DIR when set in the environment.
 DATA_DIR_ENV = "PHRA_FARANG_DATA_DIR"
 DB_FILENAME = "phra_farang_thai_tutor.sqlite3"
@@ -72,7 +79,9 @@ EXPORTS_SUBDIR = "exports"
 # --- Conversation defaults ---------------------------------------------------
 
 DEFAULT_LEVEL = "beginner"
-DEFAULT_PARTNER = "lay_supporter"
+DEFAULT_PARTNER = "senior_monk"
+# The name of a built-in type in `data/conversation_types.toml`.
+DEFAULT_CONVERSATION_TYPE = "Paying respects to a senior monk"
 
 # --- Server ------------------------------------------------------------------
 

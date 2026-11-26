@@ -160,6 +160,21 @@ def start_conversation(
     return state
 
 
+def has_unanswered_user_turn(state: SessionState) -> bool:
+    """True when the last turn is a user message whose request failed."""
+    return bool(state.turns) and state.turns[-1].get("role") == "user"
+
+
+def _is_retry(state: SessionState, text: str) -> bool:
+    return (
+        has_unanswered_user_turn(state)
+        and state.turns[-1].get("text") == text
+        and bool(state.history)
+        and state.history[-1].role == "user"
+        and state.history[-1].text == text
+    )
+
+
 def send_text(
     state: SessionState,
     storage: Storage,
@@ -181,22 +196,26 @@ def send_text(
     if not text:
         raise ValueError("The message is empty.")
 
-    user_message_id = storage.add_message(
-        state.conversation_id,
-        "user",
-        user_text=text,
-        provider=provider,
-        model=model,
-    )
-    state.turns.append(make_turn("user", text=text, message_id=user_message_id))
+    if _is_retry(state, text):
+        # The last request failed and the UI kept the text: resend the stored message
+        # instead of storing it a second time.
+        history = list(state.history[:-1])
+    else:
+        user_message_id = storage.add_message(
+            state.conversation_id,
+            "user",
+            user_text=text,
+            provider=provider,
+            model=model,
+        )
+        state.turns.append(make_turn("user", text=text, message_id=user_message_id))
+        # Send the history *before* this message; `user_text` carries the new message.
+        # Appending it to `state.history` first means it survives a failed request.
+        history = list(state.history)
+        state.history.append(ChatMessage(role="user", text=text))
 
     # The provider can change mid-conversation; keep the conversation row in step.
     storage.update_conversation(state.conversation_id, provider=provider, model=model)
-
-    # Send the history *before* this message; `user_text` carries the new message itself.
-    # Appending it to `state.history` first means it survives a failed request.
-    history = list(state.history)
-    state.history.append(ChatMessage(role="user", text=text))
 
     try:
         result = llm(

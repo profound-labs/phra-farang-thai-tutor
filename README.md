@@ -27,8 +27,8 @@ OPENTYPHOON_API_KEY=...
 HF_TOKEN=...                      # optional
 ```
 
-Then open http://127.0.0.1:7860. Data is stored in `~/.local/share/phra-farang-thai-tutor/`
-(set `PHRA_FARANG_DATA_DIR` to change it).
+Then open http://127.0.0.1:7860. Start it from the project folder: `.env` is read from the
+current folder, and data is stored in `data-local/` there (set `PHRA_FARANG_DATA_DIR` to change it).
 
 ## Google Colab
 

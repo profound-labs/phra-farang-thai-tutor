@@ -80,7 +80,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 
 9. All persistent data must live in one SQLite file, `phra_farang_thai_tutor.sqlite3`.
 10. On Colab, the app must mount Google Drive (`google.colab.drive.mount("/content/drive")`) and store the database in `/content/drive/MyDrive/PhraFarangThaiTutor/`, creating the folder if needed. If mounting fails or is declined, it must fall back to `/content/` and show a warning in the UI that the data won't persist.
-11. Locally, the database must be stored in a configurable folder, by default `~/.local/share/phra-farang-thai-tutor/` or the folder next to the script. The UI must show the database path.
+11. Locally, the database must be stored in a configurable folder, by default `data-local/` in the folder the app is started from (the project folder, where `.env` is also read). The UI must show the database path.
 12. Generated audio files (TTS output, kept vocabulary audio) must be stored in an `audio/` subfolder next to the database, so they also persist on Drive.
 13. Exported files (`.apkg`, `.csv`) must be written to an `exports/` subfolder next to the database, and offered as downloads in the UI.
 14. The database schema must include at least these tables:

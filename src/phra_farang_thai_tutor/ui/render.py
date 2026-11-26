@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from phra_farang_thai_tutor.models import Correction, TurnResult
+from phra_farang_thai_tutor.models import Correction, Keyword, Suggestion, TurnResult
 
 
 def _escape(value: str | None) -> str:
@@ -83,6 +83,33 @@ def render_turn_html(
         parts.append(f'<div class="english">{_escape(result.reply_english)}</div>')
     parts.extend(_correction_html(c, show_rom, show_en) for c in result.corrections)
     return "\n".join(parts)
+
+
+def render_suggestion_html(
+    suggestion: Suggestion, show_rom: bool = True, show_en: bool = True
+) -> str:
+    """The romanisation and English beside a suggested-reply button (the Thai is the button)."""
+    parts = []
+    if show_rom and suggestion.romanisation:
+        parts.append(f'<span class="romanisation">{_escape(suggestion.romanisation)}</span>')
+    if show_en and suggestion.english:
+        parts.append(f'<span class="english">{_escape(suggestion.english)}</span>')
+    return '<div class="suggestion-text">' + " · ".join(parts) + "</div>"
+
+
+def render_keyword_html(keyword: Keyword, show_rom: bool = True, show_en: bool = True) -> str:
+    """One keyword in the latest-turn panel: Thai, then romanisation, English and its part
+    of speech, with a "monastic" badge for monastic terms."""
+    parts = [f'<span class="thai">{_escape(keyword.thai)}</span>']
+    if show_rom and keyword.romanisation:
+        parts.append(f'<span class="romanisation">{_escape(keyword.romanisation)}</span>')
+    if show_en and keyword.english:
+        parts.append(f'<span class="english">{_escape(keyword.english)}</span>')
+    if keyword.part_of_speech:
+        parts.append(f'<span class="pos">{_escape(keyword.part_of_speech)}</span>')
+    if keyword.is_monastic_term:
+        parts.append('<span class="badge-monastic">monastic</span>')
+    return '<div class="keyword">' + " ".join(parts) + "</div>"
 
 
 def render_chat(

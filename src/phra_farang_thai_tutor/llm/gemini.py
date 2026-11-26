@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from phra_farang_thai_tutor import settings
 from phra_farang_thai_tutor.llm.base import LLMError
 from phra_farang_thai_tutor.llm.parsing import parse_json_lenient
 from phra_farang_thai_tutor.models import ChatMessage, TurnResult
@@ -24,8 +25,12 @@ def _make_client(key: str) -> Any:
     """Create (or return a cached) ``genai.Client``."""
     if key not in _clients:
         from google import genai
+        from google.genai import types
 
-        _clients[key] = genai.Client(api_key=key)
+        _clients[key] = genai.Client(
+            api_key=key,
+            http_options=types.HttpOptions(api_version=settings.GEMINI_API_VERSION),
+        )
     return _clients[key]
 
 

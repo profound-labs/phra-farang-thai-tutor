@@ -214,3 +214,29 @@ def test_suggestions_are_not_rendered_here():
     out = render_turn_html(_assistant(result))
     assert "สวัสดี" not in out
     assert "sàwàtdii" not in out
+
+
+# --- latest-turn panel ----------------------------------------------------------------
+
+
+def test_suggestion_html_toggles_and_escapes():
+    from phra_farang_thai_tutor.models import Suggestion
+    from phra_farang_thai_tutor.ui.render import render_suggestion_html
+
+    s = Suggestion(thai="สาธุ", romanisation="sā-thú", english="<b>Well</b> said")
+    full = render_suggestion_html(s, True, True)
+    assert "sā-thú" in full and "&lt;b&gt;Well&lt;/b&gt;" in full
+    bare = render_suggestion_html(s, False, False)
+    assert "sā-thú" not in bare and "Well" not in bare
+
+
+def test_keyword_html_shows_monastic_badge():
+    from phra_farang_thai_tutor.models import Keyword
+    from phra_farang_thai_tutor.ui.render import render_keyword_html
+
+    k = Keyword(thai="บิณฑบาต", romanisation="bin-thá-bàat", english="alms round",
+                part_of_speech="noun", is_monastic_term=True)
+    html_ = render_keyword_html(k, True, False)
+    assert "บิณฑบาต" in html_ and "badge-monastic" in html_
+    assert "alms round" not in html_
+    assert "badge-monastic" not in render_keyword_html(Keyword(thai="ข้าว"))

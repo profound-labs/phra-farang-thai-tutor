@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 from phra_farang_thai_tutor import config, settings
 from phra_farang_thai_tutor.config import get_secret, load_config, resolve_data_dir
@@ -66,6 +67,14 @@ def test_resolve_local_env_override(tmp_data_dir, clean_env):
     clean_env.setenv(settings.DATA_DIR_ENV, str(tmp_data_dir / "from-env"))
     data_dir, _, _ = resolve_data_dir(False)
     assert data_dir == tmp_data_dir / "from-env"
+
+
+def test_resolve_local_default_is_in_current_folder(clean_env):
+    # `clean_env` runs the test in an empty folder.
+    data_dir, _, _ = resolve_data_dir(False)
+    assert data_dir == (Path.cwd() / settings.LOCAL_DATA_DIR).resolve()
+    assert data_dir.is_absolute()
+    assert data_dir.is_dir()
 
 
 def test_resolve_colab_drive_ok(tmp_data_dir):

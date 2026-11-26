@@ -22,3 +22,117 @@
   background: rgba(255, 170, 0, 0.15);
   border: 1px solid rgba(255, 170, 0, 0.5);
 }
+
+/* --- Chat turns --- */
+
+.romanisation {
+  font-style: italic;
+  opacity: 0.9;
+}
+
+.english {
+  opacity: 0.75;
+  font-size: 0.95em;
+}
+
+.correction {
+  margin-top: 0.5em;
+  padding: 0.5em 0.7em;
+  border-radius: 6px;
+  background: rgba(220, 80, 60, 0.10);
+  border-left: 4px solid rgba(220, 80, 60, 0.7);
+}
+
+.correction s {
+  opacity: 0.7;
+}
+
+.correction-label {
+  display: inline-block;
+  margin-bottom: 0.2em;
+  padding: 0 0.5em;
+  border-radius: 4px;
+  font-size: 0.75em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(220, 80, 60, 0.25);
+}
+
+.raw-reply {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.85em;
+}
+
+/* --- Latest-turn panel: suggested replies and keywords --- */
+
+.latest-turn {
+  gap: 0.3em;
+}
+
+.suggestion-row,
+.keyword-row {
+  align-items: center;
+  gap: 0.6em;
+  flex-wrap: nowrap;
+}
+
+.thai-button {
+  font-family: "Sarabun", "Noto Sans Thai", sans-serif;
+  font-size: 1.1em;
+}
+
+.suggestion-text,
+.keyword {
+  line-height: 1.5;
+}
+
+.keyword .thai {
+  font-size: 1.25em;
+  margin-right: 0.3em;
+}
+
+.keyword .romanisation,
+.keyword .english {
+  margin-right: 0.4em;
+}
+
+.keyword .pos {
+  font-size: 0.8em;
+  opacity: 0.6;
+}
+
+.badge-monastic {
+  display: inline-block;
+  margin-left: 0.3em;
+  padding: 0 0.45em;
+  border-radius: 4px;
+  font-size: 0.75em;
+  background: rgba(230, 150, 30, 0.22);
+}
+
+/* Narrow screens: let the panel rows wrap instead of squeezing the text. */
+@media (max-width: 640px) {
+  .suggestion-row,
+  .keyword-row {
+    flex-wrap: wrap;
+  }
+
+  .thai {
+    font-size: 1.25em;
+  }
+}
+
+/* --- Error panel: stays until closed, text can be selected and copied --- */
+
+.error-panel {
+  border: 1px solid rgba(220, 60, 50, 0.7);
+  background: rgba(220, 60, 50, 0.08);
+}
+
+.error-panel textarea {
+  user-select: text;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}

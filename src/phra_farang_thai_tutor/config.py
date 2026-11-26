@@ -129,7 +129,8 @@ def resolve_data_dir(
     """Choose and create the data directory.
 
     Returns `(data_dir, drive_ok, warnings)`. `drive_ok` is True only on Colab with Drive
-    mounted. Locally, the directory is `$PHRA_FARANG_DATA_DIR` or `settings.LOCAL_DATA_DIR`.
+    mounted. Locally, the directory is `$PHRA_FARANG_DATA_DIR` or `settings.LOCAL_DATA_DIR`,
+    resolved against the current folder.
     The other parameters can be replaced in tests.
     """
     warnings: list[str] = []
@@ -159,7 +160,7 @@ def resolve_data_dir(
             )
     else:
         configured = local_dir or os.environ.get(settings.DATA_DIR_ENV) or settings.LOCAL_DATA_DIR
-        data_dir = Path(configured).expanduser()
+        data_dir = Path(configured).expanduser().resolve()
 
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / settings.AUDIO_SUBDIR).mkdir(exist_ok=True)

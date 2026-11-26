@@ -305,3 +305,40 @@ class TestSendText:
         state.conversation_id = 1
         with pytest.raises(ValueError, match="empty"):
             send_text(state, storage, "   ", "gemini", "m", {})
+
+
+# --- retrying after a failed request -------------------------------------------------
+
+
+def test_resending_failed_text_reuses_the_stored_message(storage, conv_type):
+    llm = FakeLLM(
+        _result("สวัสดี"),
+        LLMError(kind="network", user_message="Offline."),
+        _result("เจริญพร"),
+    )
+    state = _start(storage, conv_type, llm)
+    with pytest.raises(LLMError):
+        send_text(state, storage, "เจริญพร", "gemini", "gemini-2.5-flash", {}, llm=llm)
+    state = send_text(state, storage, "เจริญพร", "gemini", "gemini-2.5-flash", {}, llm=llm)
+
+    messages = storage.list_messages(state.conversation_id)
+    assert [m["role"] for m in messages] == ["assistant", "user", "assistant"]
+    assert [t["role"] for t in state.turns] == ["assistant", "user", "assistant"]
+    assert [m.role for m in state.history] == ["assistant", "user", "assistant"]
+    # The retry sends the same history as the failed attempt.
+    assert llm.calls[1]["history"] == llm.calls[2]["history"]
+
+
+def test_sending_different_text_after_failure_stores_a_new_message(storage, conv_type):
+    llm = FakeLLM(
+        _result("สวัสดี"),
+        LLMError(kind="network", user_message="Offline."),
+        _result("เจริญพร"),
+    )
+    state = _start(storage, conv_type, llm)
+    with pytest.raises(LLMError):
+        send_text(state, storage, "ครับ", "gemini", "gemini-2.5-flash", {}, llm=llm)
+    send_text(state, storage, "เจริญพร", "gemini", "gemini-2.5-flash", {}, llm=llm)
+
+    roles = [m["role"] for m in storage.list_messages(state.conversation_id)]
+    assert roles == ["assistant", "user", "user", "assistant"]

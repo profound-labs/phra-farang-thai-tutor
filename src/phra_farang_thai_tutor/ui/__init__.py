@@ -68,7 +68,12 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
         gr.HTML(status_html(config), elem_id="status-bar")
         with gr.Tabs():
             with gr.Tab("Practice", id="practice"):
-                gr.Markdown("Conversation practice will appear here.")
+                if storage is None:
+                    gr.Markdown("Conversation practice needs the database.")
+                else:
+                    from phra_farang_thai_tutor.ui.practice import build_practice_tab
+
+                    demo.practice = build_practice_tab(config, storage)  # type: ignore[attr-defined]
             with gr.Tab("Vocabulary", id="vocabulary"):
                 gr.Markdown("Your vocabulary bank will appear here.")
             with gr.Tab("History", id="history"):

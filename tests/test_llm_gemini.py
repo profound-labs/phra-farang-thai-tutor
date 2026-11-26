@@ -271,3 +271,29 @@ class TestGeminiErrorMapping:
         with pytest.raises(LLMError) as exc_info:
             prov.generate(model="x", system_prompt="S", history=[])
         assert exc_info.value.kind == "other"
+
+
+# --- client ---------------------------------------------------------------------------
+
+
+def test_make_client_uses_v1beta(monkeypatch):
+    """`v1` rejects system instructions, and newer google-genai versions default to it."""
+    from google import genai
+
+    from phra_farang_thai_tutor import settings
+    from phra_farang_thai_tutor.llm import gemini
+
+    created: list[dict[str, Any]] = []
+
+    class FakeGenaiClient:
+        def __init__(self, **kwargs: Any):
+            created.append(kwargs)
+
+    monkeypatch.setattr(genai, "Client", FakeGenaiClient)
+    monkeypatch.setattr(gemini, "_clients", {})
+    gemini._make_client("k")
+    gemini._make_client("k")  # cached
+
+    assert len(created) == 1
+    assert created[0]["api_key"] == "k"
+    assert created[0]["http_options"].api_version == settings.GEMINI_API_VERSION == "v1beta"

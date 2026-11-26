@@ -19,16 +19,16 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/llm/__init__.py` - Exports `generate_turn`, `LLMError` and `friendly_error`.
 - `src/phra_farang_thai_tutor/llm/base.py` - `LLMError`, the provider interface, `generate_turn` (sends to the right provider, retries).
 - `src/phra_farang_thai_tutor/llm/parsing.py` - `parse_json_lenient`, `validate_turn`.
-- `src/phra_farang_thai_tutor/llm/gemini.py` - The Gemini provider (google-genai, structured output, audio input).
+- `src/phra_farang_thai_tutor/llm/gemini.py` - The Gemini provider (google-genai, structured output, audio input). The client uses `settings.GEMINI_API_VERSION = "v1beta"`: google-genai 3.x defaults to `v1`, which rejects system instructions.
 - `src/phra_farang_thai_tutor/llm/typhoon.py` - The Typhoon provider (OpenAI client, history trimming).
 - `src/phra_farang_thai_tutor/speech.py` - Typhoon ASR transcription, `allowed_asr_methods`.
 - `src/phra_farang_thai_tutor/tts.py` - `TTSManager`: lazy PyThaiTTS loading, audio cache, speed.
 - `src/phra_farang_thai_tutor/vocab.py` - `keyword_to_vocab`, the duplicate-merge rule, filtering helpers.
 - `src/phra_farang_thai_tutor/export.py` - Anki `.apkg` (genanki) and CSV export.
-- `src/phra_farang_thai_tutor/session.py` - Conversation state, `start_conversation`, `send_message`, `load_conversation_state`. The logic the Practice tab and History tab share, kept out of the UI so it can be tested.
+- `src/phra_farang_thai_tutor/session.py` - Conversation state, `start_conversation`, `send_text`, `load_conversation_state`. Re-sending the text of a failed request retries the stored user message instead of storing it again. The logic the Practice tab and History tab share, kept out of the UI so it can be tested.
 - `src/phra_farang_thai_tutor/ui/__init__.py` - `build_ui(config, storage, tts)`, which puts the tabs together; the status bar; `launch_kwargs`, which passes `css`/`head` to `launch()` on Gradio 6 (they go to `Blocks()` on Gradio 5).
-- `src/phra_farang_thai_tutor/ui/render.py` - `render_turn_html`, `render_chat` (HTML escaping, toggles).
-- `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab.
+- `src/phra_farang_thai_tutor/ui/render.py` - `render_turn_html`, `render_chat`, `render_suggestion_html`, `render_keyword_html` (HTML escaping, toggles).
+- `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab. `PracticeHandlers` holds the logic (provider selection, new conversation, send) without Gradio components; `build_practice_tab` lays out the tab and returns a `PracticeTab` with the components other tabs need. A provider without a key is labelled "(no API key)" and selecting it is reverted with a warning (Gradio dropdowns can't disable a single choice). Errors go to an error panel under the chat that stays until closed and has a copy button, and are logged to the console. Defaults: `settings.DEFAULT_CONVERSATION_TYPE` (paying respects) and `DEFAULT_PARTNER` (senior monk).
 - `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab (table, edit form, export).
 - `src/phra_farang_thai_tutor/ui/history.py` - The History tab.
 - `src/phra_farang_thai_tutor/ui/conversation_types.py` - The custom conversation types tab.
@@ -44,7 +44,7 @@ Other:
 
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
-- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_export.py` - Unit tests, one file per module.
+- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_practice.py`, `tests/test_export.py` - Unit tests, one file per module.
 - `tests/test_prompts.py` - Every built-in type × partner × level renders; placeholders, stray braces, section order, the Typhoon suffix, NFC data files, the output-format example is valid JSON with every key.
 - `tests/test_resources.py` - Every packaged data file loads.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
@@ -91,7 +91,7 @@ Update the file after completing each sub-task, not just after completing an ent
   - `TYPHOON_MAX_TOKENS = 2048`, `TYPHOON_PROMPT_BUDGET_CHARS`, `TYPHOON_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "repetition_penalty": 1.05}`
   - `TTS_MODELS`, a dict from model name to `{"voices": [...], "sample_rate": int}`; single-voice models use `voices=[None]`
   - `DEFAULT_TTS_MODEL = "fastthaig2p"`, `DEFAULT_VOICE = "thai_som"`
-  - `DRIVE_MOUNT = "/content/drive"`, `DRIVE_FOLDER = "PhraFarangThaiTutor"`, `LOCAL_DATA_DIR = "~/.local/share/phra-farang-thai-tutor"`, `DB_FILENAME`
+  - `DRIVE_MOUNT = "/content/drive"`, `DRIVE_FOLDER = "PhraFarangThaiTutor"`, `LOCAL_DATA_DIR = "data-local"` (relative to the folder the app is started from), `DB_FILENAME`
   - `DEFAULT_LEVEL`
   - `SERVER_NAME = "127.0.0.1"`, `SERVER_PORT = 7860`, `COLAB_SHARE = True`
   - `ANKI_MODEL_ID`, `ANKI_DECK_ID`, `ANKI_DECK_NAME`
@@ -281,11 +281,11 @@ Update the file after completing each sub-task, not just after completing an ent
 
 - [x] 5.1 Write `session.py` (`SessionState`, `start_conversation`, `send_text`), with `tests/test_session.py` using a fake LLM and a tmp `Storage`: the opening turn is stored as assistant only; the user message is stored even when the LLM raises; a bad response gives a raw-text turn; the provider and model are recorded on each message.
 - [x] 5.2 Write `ui/render.py`, with `tests/test_render.py`: the toggles leave out sections, HTML is escaped, the register label appears.
-- [ ] 5.3 Build the `ui/practice.py` settings column, with provider → model linking and the default-provider rule.
-- [ ] 5.4 Connect New conversation, Send and the toggles (re-render from `state.turns`) to `session.py`. Changing the type, partner or level does not restart a conversation; the user clicks New conversation.
-- [ ] 5.5 Build the latest-turn panel with `@gr.render`, with the suggestion buttons filling the input box.
-- [ ] 5.6 Write `ui/styles.css` (Thai font and size, correction box, keyword rows), and check the layout at a narrow width.
-- [ ] 5.7 Manual check: a 5-turn text conversation with each provider (where a key is available); the toggles work; rows appear in the DB; an invalid key shows a readable warning.
+- [x] 5.3 Build the `ui/practice.py` settings column, with provider → model linking and the default-provider rule.
+- [x] 5.4 Connect New conversation, Send and the toggles (re-render from `state.turns`) to `session.py`. Changing the type, partner or level does not restart a conversation; the user clicks New conversation.
+- [x] 5.5 Build the latest-turn panel with `@gr.render`, with the suggestion buttons filling the input box.
+- [x] 5.6 Write `ui/styles.css` (Thai font and size, correction box, keyword rows), and check the layout at a narrow width.
+- [x] 5.7 Manual check: a 5-turn text conversation with each provider (where a key is available); the toggles work; rows appear in the DB; an invalid key shows a readable warning.
 
 ### 6.0 Text-to-speech (`tts.py`)
 
