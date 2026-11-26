@@ -112,6 +112,24 @@
   background: rgba(230, 150, 30, 0.22);
 }
 
+/* --- Text-to-speech player --- */
+
+.now-playing {
+  margin-top: 0.4em;
+}
+
+/* A persistent note under the TTS model picker: install instructions for optional models. */
+.tts-note {
+  margin-top: -0.3em;
+  padding: 0.4em 0.6em;
+  border-radius: 6px;
+  font-size: 0.8em;
+  line-height: 1.4;
+  background: rgba(255, 170, 0, 0.15);
+  border: 1px solid rgba(255, 170, 0, 0.5);
+  user-select: text;
+}
+
 /* Narrow screens: let the panel rows wrap instead of squeezing the text. */
 @media (max-width: 640px) {
   .suggestion-row,

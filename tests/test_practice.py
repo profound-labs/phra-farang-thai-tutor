@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from phra_farang_thai_tutor import prompts, settings
+from phra_farang_thai_tutor import prompts, settings, tts
 from phra_farang_thai_tutor.config import Config
 from phra_farang_thai_tutor.llm import LLMError
 from phra_farang_thai_tutor.models import Suggestion, TurnResult
+from phra_farang_thai_tutor.session import make_turn
+from phra_farang_thai_tutor.tts import (
+    TTSDependencyError,
+    default_voice,
+    voice_choices,
+)
 from phra_farang_thai_tutor.ui.practice import (
     NO_KEY_SUFFIX,
     PracticeHandlers,
@@ -19,6 +26,7 @@ from phra_farang_thai_tutor.ui.practice import (
     default_provider,
     model_choices,
     provider_choices,
+    turn_reply_text,
 )
 
 
@@ -46,6 +54,25 @@ class FakeLLM:
         return response
 
 
+class FakeTTSManager:
+    """Records `synthesize` calls and can fail, like a model download would."""
+
+    def __init__(self, fail: str = "") -> None:
+        self.calls: list[tuple] = []
+        self.loaded: set[str] = set()
+        self.fail = fail
+
+    def is_loaded(self, model: str) -> bool:
+        return model in self.loaded
+
+    def synthesize(self, text: str, model: str, voice: str | None, speed: float) -> Path:
+        if self.fail:
+            raise RuntimeError(self.fail)
+        self.calls.append((text, model, voice, speed))
+        self.loaded.add(model)
+        return Path(f"/tmp/phra-tts-{len(self.calls)}.wav")
+
+
 def _result(reply: str = "เจริญพร") -> TurnResult:
     return TurnResult(
         reply_thai=reply,
@@ -61,8 +88,8 @@ def seeded(storage):
     return storage
 
 
-def _handlers(tmp_data_dir, storage, llm, **keys):
-    return PracticeHandlers(_config(tmp_data_dir, **keys), storage, llm=llm)
+def _handlers(tmp_data_dir, storage, llm, tts=None, **keys):
+    return PracticeHandlers(_config(tmp_data_dir, **keys), storage, llm=llm, tts=tts)
 
 
 # --- choices and defaults ------------------------------------------------------------
@@ -226,3 +253,108 @@ def test_default_conversation_type_is_a_builtin():
 def test_default_conversation_type_falls_back_to_first():
     assert default_conversation_type([("Other", 7), ("More", 9)]) == 7
     assert default_conversation_type([]) is None
+
+
+# --- text-to-speech ------------------------------------------------------------------
+
+
+def test_speak_returns_the_audio_path(tmp_data_dir, seeded):
+    tts = FakeTTSManager()
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=tts)
+    path, error = h.speak("สวัสดี", "fastthaig2p", "thai_som", 0.7)
+    assert error == ""
+    assert path == "/tmp/phra-tts-1.wav"
+    assert tts.calls == [("สวัสดี", "fastthaig2p", "thai_som", 0.7)]
+
+
+def test_speak_failure_becomes_a_message(tmp_data_dir, seeded):
+    h = _handlers(
+        tmp_data_dir, seeded, FakeLLM(), tts=FakeTTSManager(fail="download failed")
+    )
+    path, error = h.speak("สวัสดี", "makham", "newvoice_male")
+    assert path is None
+    assert "download failed" in error
+
+
+def test_speak_without_tts_or_text_does_nothing(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    assert h.speak("สวัสดี", "fastthaig2p", "thai_som") == (None, "")
+
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=FakeTTSManager())
+    assert h.speak("   ", "fastthaig2p", "thai_som") == (None, "")
+    assert h.speak("สวัสดี", "fastthaig2p", "thai_som") == ("/tmp/phra-tts-1.wav", "")
+
+
+def test_tts_loaded_reports_the_manager_state(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=FakeTTSManager())
+    assert not h.tts_loaded("fastthaig2p")
+    h.speak("สวัสดี", "fastthaig2p", "thai_som")
+    assert h.tts_loaded("fastthaig2p")
+
+
+def test_practice_tab_has_tts_controls(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    demo = build_ui(_config(tmp_data_dir), storage=seeded, tts=FakeTTSManager())
+    tab = demo.practice  # type: ignore[attr-defined]
+    assert tab.tts_model.value == settings.DEFAULT_TTS_MODEL
+    assert tab.voice.value == default_voice(settings.DEFAULT_TTS_MODEL)
+    assert tab.speed.value == settings.TTS_SPEED_DEFAULT
+    assert tab.autoplay.value is True
+    assert tab.handlers.tts is not None
+
+
+def test_practice_tab_has_no_tts_note_for_the_default_model(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    demo = build_ui(_config(tmp_data_dir), storage=seeded, tts=FakeTTSManager())
+    tab = demo.practice  # type: ignore[attr-defined]
+    assert tab.tts_note.value == ""
+    assert tab.tts_note.visible is False
+
+
+def test_tts_note_explains_a_missing_optional_model(tmp_data_dir, seeded, monkeypatch):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    monkeypatch.setattr(settings, "DEFAULT_TTS_MODEL", "khanomtan")
+    monkeypatch.setitem(
+        tts.OPTIONAL_DEPENDENCIES,
+        "khanomtan",
+        ("no_such_module_xyz", "pip install fake"),
+    )
+    demo = build_ui(_config(tmp_data_dir), storage=seeded, tts=FakeTTSManager())
+    tab = demo.practice  # type: ignore[attr-defined]
+    assert tab.tts_model.value == "khanomtan"
+    assert tab.tts_note.visible is True
+    assert "pip install fake" in tab.tts_note.value
+    assert "restart" in tab.tts_note.value
+
+
+def test_speak_dependency_error_is_a_message(tmp_data_dir, seeded):
+    class MissingTTS:
+        def is_loaded(self, model: str) -> bool:
+            return False
+
+        def synthesize(self, *args: Any, **kwargs: Any) -> Path:
+            raise TTSDependencyError("khanomtan needs the optional package TTS")
+
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=MissingTTS())
+    path, error = h.speak("สวัสดี", "khanomtan", "Linda")
+    assert path is None
+    assert error == "khanomtan needs the optional package TTS"
+
+
+def test_turn_reply_text_finds_the_assistant_turn():
+    turns = [
+        make_turn("assistant", text="สวัสดีครับ"),
+        make_turn("user", text="เจริญพร"),
+        make_turn("assistant", text="ดีครับ"),
+    ]
+    assert turn_reply_text(turns, 0) == "สวัสดีครับ"
+    assert turn_reply_text(turns, [2]) == "ดีครับ"
+    assert turn_reply_text(turns, (2, 0)) == "ดีครับ"
+    assert turn_reply_text(turns, 1) == ""  # a user turn has no reply to play
+    assert turn_reply_text(turns, 9) == ""  # out of range
+    assert turn_reply_text(turns, None) == ""
+    assert turn_reply_text([], 0) == ""
+    assert turn_reply_text(turns, -1) == "ดีครับ"

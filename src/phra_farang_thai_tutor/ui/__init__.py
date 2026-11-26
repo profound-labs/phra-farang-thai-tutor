@@ -73,7 +73,7 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                 else:
                     from phra_farang_thai_tutor.ui.practice import build_practice_tab
 
-                    demo.practice = build_practice_tab(config, storage)  # type: ignore[attr-defined]
+                    demo.practice = build_practice_tab(config, storage, tts=tts)  # type: ignore[attr-defined]
             with gr.Tab("Vocabulary", id="vocabulary"):
                 gr.Markdown("Your vocabulary bank will appear here.")
             with gr.Tab("History", id="history"):

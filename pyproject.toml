@@ -14,7 +14,7 @@ dependencies = [
     "gradio>=5",
     "google-genai>=1.0",
     "openai>=1",
-    "pythaitts",
+    "pythaitts[vachana]",
     "genanki>=0.13",
     "numpy",
     "soundfile",
@@ -24,6 +24,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# KhanomTan needs Coqui TTS and PyTorch: a multi-GB install, so it is optional. The UI shows
+# the install command when the model is selected without it.
+khanomtan = ["coqui-tts[cpu]"]
 
 [project.scripts]
 phra-farang-thai-tutor = "phra_farang_thai_tutor.app:main"

@@ -305,12 +305,12 @@ Update the file after completing each sub-task, not just after completing an ent
 - One `gr.Audio(interactive=False)` "Now playing" player; its `autoplay` follows the checkbox.
 - First load shows `gr.Info("Loading TTS model … (first use downloads it)")`. Errors appear with `gr.Warning` and never crash the app.
 
-- [ ] 6.1 Write `tts.py` as specified. When implementing, check the voice names against the PyThaiTTS README and correct `settings.TTS_MODELS` if they differ.
-- [ ] 6.2 Write `tests/test_tts.py` with a fake loader: the cache path is reused without a second synthesis; the key changes with speed and voice; `speaker_idx` is left out for single-voice models; the model is loaded once across threads; time-stretch is called only when speed is not 1.0 (monkeypatch it).
-- [ ] 6.3 Add the TTS controls to the Practice settings, with model → voice linking.
-- [ ] 6.4 Autoplay: after each new AI turn, synthesise `reply_thai` and send it to the player.
-- [ ] 6.5 Add play buttons to the latest-turn panel for the AI reply, each suggestion and each correction's `corrected_thai` (PRD 4.9-47/48).
-- [ ] 6.6 Manual check: `fastthaig2p`/`thai_som` plays; `makham`/`newvoice_male` downloads (with and without `HF_TOKEN`) and plays; speed 0.7 is slower without a pitch drop.
+- [x] 6.1 Write `tts.py` as specified. When implementing, check the voice names against the PyThaiTTS README and correct `settings.TTS_MODELS` if they differ.
+- [x] 6.2 Write `tests/test_tts.py` with a fake loader: the cache path is reused without a second synthesis; the key changes with speed and voice; `speaker_idx` is left out for single-voice models; the model is loaded once across threads; time-stretch is called only when speed is not 1.0 (monkeypatch it).
+- [x] 6.3 Add the TTS controls to the Practice settings, with model → voice linking.
+- [x] 6.4 Autoplay: after each new AI turn, synthesise `reply_thai` and send it to the player.
+- [x] 6.5 Add play buttons to the latest-turn panel for the AI reply, each suggestion and each correction's `corrected_thai` (PRD 4.9-47/48).
+- [x] 6.6 Manual check: `fastthaig2p`/`thai_som` plays; `makham`/`newvoice_male` downloads (with and without `HF_TOKEN`) and plays; speed 0.7 is slower without a pitch drop.
 
 ### 7.0 Speech input (`speech.py`, Practice tab)
 

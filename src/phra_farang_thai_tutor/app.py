@@ -14,6 +14,7 @@ def main(mount_drive: bool = True, share: bool | None = None) -> None:
     from phra_farang_thai_tutor.config import load_config
     from phra_farang_thai_tutor.prompts import builtin_conversation_types
     from phra_farang_thai_tutor.storage import Storage
+    from phra_farang_thai_tutor.tts import TTSManager
     from phra_farang_thai_tutor.ui import build_ui, launch_kwargs
 
     config = load_config(mount_drive=mount_drive)
@@ -23,8 +24,10 @@ def main(mount_drive: bool = True, share: bool | None = None) -> None:
 
     storage = Storage(config.db_path)  # creates or migrates the schema
     storage.seed_builtin_types(builtin_conversation_types())
+    # Models are downloaded and loaded only when a phrase is first spoken.
+    tts = TTSManager(config.audio_dir)
 
-    demo = build_ui(config, storage=storage)
+    demo = build_ui(config, storage=storage, tts=tts)
     extra = launch_kwargs(demo)
 
     if config.in_colab:

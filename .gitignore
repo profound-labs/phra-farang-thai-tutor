@@ -11,3 +11,5 @@ build/
 data-local/
 exports/
 *.sqlite3
+# Vachana TTS voice models, which vachanatts downloads into ./voices/ of the working dir
+voices/
