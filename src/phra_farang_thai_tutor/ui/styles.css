@@ -184,3 +184,12 @@
   font-size: 1.05em;
   line-height: 1;
 }
+
+/* --- Vocabulary tab --- */
+
+.vocab-table td:first-child,
+.thai-input textarea,
+.thai-input input {
+  font-family: "Sarabun", "Noto Sans Thai", sans-serif;
+  font-size: 1.15em;
+}

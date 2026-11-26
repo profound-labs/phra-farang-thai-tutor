@@ -478,3 +478,53 @@ def test_send_recording_js_targets_the_microphone():
 
     assert f'"{MIC_ELEM_ID}"' in STOP_AND_DEFER_JS
     assert "deferred" in STOP_AND_DEFER_JS
+
+
+# --- saving keywords -----------------------------------------------------------------
+
+
+def _kw(**overrides):
+    from phra_farang_thai_tutor.models import Keyword
+
+    data = {"thai": "นิมนต์", "romanisation": "ni-mon", "english": "to invite (a monk)"}
+    data.update(overrides)
+    return Keyword(**data)
+
+
+def test_keyword_status_new_and_saved(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui.practice import (
+        IN_VOCAB_LABEL,
+        SAVE_LABEL,
+        SAVED_LABEL,
+    )
+
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=FakeTTSManager())
+    status = h.keyword_status(_kw())
+    assert (status.save_label, status.save_enabled, status.show_update) == (SAVE_LABEL, True, False)
+
+    saved = h.save_keyword(_kw(), "Invitation", "fastthaig2p", "thai_som")
+    assert saved.save_label == SAVED_LABEL and not saved.save_enabled
+    assert "Saved" in saved.info and saved.error == ""
+    assert seeded.find_vocab_by_thai("นิมนต์")["conversation_type"] == "Invitation"
+
+    again = h.keyword_status(_kw())
+    assert (again.save_label, again.save_enabled, again.show_update) == (IN_VOCAB_LABEL, False, False)
+
+
+def test_save_duplicate_offers_update(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=FakeTTSManager())
+    seeded.add_vocab({"thai": "นิมนต์"})
+    dup = h.save_keyword(_kw(), "", "fastthaig2p", None)
+    assert "already" in dup.info and dup.show_update
+    assert len(seeded.list_vocab()) == 1
+
+    updated = h.update_keyword(_kw(), "", "fastthaig2p", None)
+    assert not updated.show_update
+    assert seeded.find_vocab_by_thai("นิมนต์")["english"] == "to invite (a monk)"
+
+
+def test_save_keyword_tts_failure_is_reported_not_raised(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(), tts=FakeTTSManager(fail="download failed"))
+    status = h.save_keyword(_kw(), "", "fastthaig2p", None)
+    assert "download failed" in status.error
+    assert seeded.find_vocab_by_thai("นิมนต์") is not None

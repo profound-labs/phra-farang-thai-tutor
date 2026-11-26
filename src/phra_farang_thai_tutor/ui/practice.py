@@ -39,9 +39,11 @@ from phra_farang_thai_tutor.ui.render import (
     render_keyword_html,
     render_suggestion_html,
 )
+from phra_farang_thai_tutor.vocab import VocabService
 
 if TYPE_CHECKING:
     from phra_farang_thai_tutor.config import Config
+    from phra_farang_thai_tutor.models import Keyword
     from phra_farang_thai_tutor.storage import Storage
     from phra_farang_thai_tutor.tts import TTSManager
 
@@ -146,6 +148,27 @@ def turn_reply_text(turns: list[dict[str, Any]], index: Any) -> str:
 # --- handlers ------------------------------------------------------------------------
 
 
+SAVE_LABEL = "Save"
+SAVED_LABEL = "Saved ✓"
+IN_VOCAB_LABEL = "In vocabulary"
+UPDATE_LABEL = "Update existing"
+
+
+@dataclass
+class KeywordStatus:
+    """The state of a keyword's Save / Update existing buttons, plus feedback."""
+
+    save_label: str
+    save_enabled: bool
+    show_update: bool
+    info: str = ""
+    error: str = ""
+
+
+def conv_type_name(state: SessionState | None) -> str:
+    return ((state.conv_type if state else None) or {}).get("name", "")
+
+
 @dataclass
 class TurnOutput:
     """What a conversation handler returns to the UI. `error` is empty on success."""
@@ -179,6 +202,7 @@ class PracticeHandlers:
         self.llm = llm
         self.tts = tts
         self.transcriber = transcriber
+        self.vocab = VocabService(storage, tts, config.data_dir)
 
     # -- text-to-speech --
 
@@ -204,6 +228,49 @@ class PracticeHandlers:
             logger.warning("TTS error (%s, %s): %s", model, voice, e)
             return None, f"Text-to-speech failed: {e}"
         return str(path), ""
+
+    # -- vocabulary --
+
+    def keyword_status(self, keyword: Keyword, conv_type_name: str = "") -> KeywordStatus:
+        """How a keyword's Save button should look: new, or already in the bank (with an
+        "Update existing" button when the keyword would fill some empty fields)."""
+        changes = self.vocab.pending_changes(keyword, conv_type_name)
+        if changes is None:
+            return KeywordStatus(SAVE_LABEL, True, False)
+        return KeywordStatus(IN_VOCAB_LABEL, False, bool(changes))
+
+    def save_keyword(
+        self, keyword: Keyword, conv_type_name: str, model: str, voice: str | None
+    ) -> KeywordStatus:
+        """Save a keyword to the vocabulary bank (PRD 4.8-43). Never raises."""
+        try:
+            result = self.vocab.save_keyword(keyword, conv_type_name, model, voice)
+        except Exception as e:
+            logger.warning("Saving keyword %r failed: %s", keyword.thai, e)
+            return KeywordStatus(SAVE_LABEL, True, False, error=f"Saving failed: {e}")
+        if result.created:
+            return KeywordStatus(
+                SAVED_LABEL, False, False, info=f"Saved “{keyword.thai}” ✓",
+                error=result.warning,
+            )
+        info = f"“{keyword.thai}” is already in the vocabulary."
+        if result.changes:
+            info += " Click “Update existing” to fill in its empty fields."
+        return KeywordStatus(IN_VOCAB_LABEL, False, bool(result.changes), info=info)
+
+    def update_keyword(
+        self, keyword: Keyword, conv_type_name: str, model: str, voice: str | None
+    ) -> KeywordStatus:
+        """Fill the empty fields of the existing entry from the keyword. Never raises."""
+        try:
+            result = self.vocab.update_existing(keyword, conv_type_name, model, voice)
+        except Exception as e:
+            logger.warning("Updating keyword %r failed: %s", keyword.thai, e)
+            return KeywordStatus(IN_VOCAB_LABEL, False, True, error=f"Updating failed: {e}")
+        return KeywordStatus(
+            IN_VOCAB_LABEL, False, False, info=f"Updated “{keyword.thai}” ✓",
+            error=result.warning,
+        )
 
     # -- provider and model --
 
@@ -395,6 +462,8 @@ class PracticeTab:
     now_playing: Any
     asr_method: Any
     mic: Any
+    error_outputs: list[Any]
+    keyword_buttons: Any
     handlers: PracticeHandlers
 
 
@@ -460,6 +529,41 @@ def build_practice_tab(
         """A play-button handler: the player and the persistent message panel."""
         audio, error = speak_and_play(text, model, voice_value, speed_value)
         return audio, *show_error(error)
+
+    def keyword_buttons(keyword: Keyword, type_name: str) -> None:
+        """A keyword's Save and Update existing buttons, inside a `gr.render` block.
+
+        Also used by the History tab for keywords of earlier turns.
+        """
+        status = handlers.keyword_status(keyword, type_name)
+        save_btn = gr.Button(
+            status.save_label, size="sm", scale=0, min_width=70,
+            interactive=status.save_enabled,
+        )
+        update_btn = gr.Button(
+            UPDATE_LABEL, size="sm", scale=0, min_width=70, visible=status.show_update,
+        )
+        outputs = [save_btn, update_btn, *error_outputs]
+
+        def apply(result: KeywordStatus):
+            if result.info:
+                gr.Info(result.info)
+            return (
+                gr.update(value=result.save_label, interactive=result.save_enabled),
+                gr.update(visible=result.show_update),
+                *show_error(result.error),
+            )
+
+        def on_save(m, v, kw=keyword, name=type_name):
+            if not handlers.tts_loaded(m):
+                gr.Info("Loading TTS model … (first use downloads it)")
+            return apply(handlers.save_keyword(kw, name, m, v))
+
+        def on_update(m, v, kw=keyword, name=type_name):
+            return apply(handlers.update_keyword(kw, name, m, v))
+
+        save_btn.click(on_save, inputs=[tts_model, voice], outputs=outputs)
+        update_btn.click(on_update, inputs=[tts_model, voice], outputs=outputs)
 
     with gr.Row(equal_height=False, elem_id=PRACTICE_ROW_ID):
         with gr.Column(scale=1, min_width=240, elem_classes=["practice-settings"]):
@@ -653,12 +757,7 @@ def build_practice_tab(
                         for keyword in result.keywords:
                             with gr.Row(elem_classes=["keyword-row"], equal_height=True):
                                 gr.HTML(render_keyword_html(keyword, rom, en))
-                                # Saving to the vocabulary bank is connected with the
-                                # Vocabulary tab.
-                                gr.Button(
-                                    "Save", size="sm", scale=0, min_width=70,
-                                    interactive=False,
-                                )
+                                keyword_buttons(keyword, conv_type_name(session))
 
     # -- events --
 
@@ -852,5 +951,6 @@ def build_practice_tab(
         partner=partner, level=level, provider=provider, model=model,
         show_rom=show_rom, show_en=show_en, tts_model=tts_model, tts_note=tts_note,
         voice=voice, speed=speed, autoplay=autoplay, now_playing=now_playing,
-        asr_method=asr_method, mic=mic, handlers=handlers,
+        asr_method=asr_method, mic=mic, error_outputs=error_outputs,
+        keyword_buttons=keyword_buttons, handlers=handlers,
     )

@@ -74,8 +74,19 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                     from phra_farang_thai_tutor.ui.practice import build_practice_tab
 
                     demo.practice = build_practice_tab(config, storage, tts=tts)  # type: ignore[attr-defined]
-            with gr.Tab("Vocabulary", id="vocabulary"):
-                gr.Markdown("Your vocabulary bank will appear here.")
+            with gr.Tab("Vocabulary", id="vocabulary") as vocab_tab:
+                practice = getattr(demo, "practice", None)
+                if storage is None or practice is None:
+                    gr.Markdown("The vocabulary bank needs the database.")
+                else:
+                    from phra_farang_thai_tutor.ui.vocabulary import (
+                        build_vocabulary_tab,
+                    )
+
+                    vocabulary = build_vocabulary_tab(config, storage, tts, practice)
+                    demo.vocabulary = vocabulary  # type: ignore[attr-defined]
+                    # Keywords saved on the Practice tab show up when the tab is opened.
+                    vocab_tab.select(**vocabulary.refresh)
             with gr.Tab("History", id="history"):
                 gr.Markdown("Past conversations will appear here.")
             with gr.Tab("Conversation types", id="conversation_types"):

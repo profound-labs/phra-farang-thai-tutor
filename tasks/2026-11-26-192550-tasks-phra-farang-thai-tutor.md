@@ -23,13 +23,13 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/llm/typhoon.py` - The Typhoon provider (OpenAI client, history trimming).
 - `src/phra_farang_thai_tutor/speech.py` - Typhoon ASR transcription, `allowed_asr_methods`.
 - `src/phra_farang_thai_tutor/tts.py` - `TTSManager`: lazy PyThaiTTS loading, audio cache, speed.
-- `src/phra_farang_thai_tutor/vocab.py` - `keyword_to_vocab`, the duplicate-merge rule, filtering helpers.
+- `src/phra_farang_thai_tutor/vocab.py` - `keyword_to_vocab`, `merge_changes`/`merge_into_existing` (fill only empty fields), `ensure_audio` (paths relative to the data dir), `table_rows`, and `VocabService` (save a keyword, update an existing entry, save from the form with audio regenerated when the Thai changes, `audio_for`).
 - `src/phra_farang_thai_tutor/export.py` - Anki `.apkg` (genanki) and CSV export.
 - `src/phra_farang_thai_tutor/session.py` - Conversation state, `start_conversation`, `send_text`, `load_conversation_state`. Re-sending the text of a failed request retries the stored user message instead of storing it again. The logic the Practice tab and History tab share, kept out of the UI so it can be tested.
 - `src/phra_farang_thai_tutor/ui/__init__.py` - `build_ui(config, storage, tts)`, which puts the tabs together; the status bar; `launch_kwargs`, which passes `css`/`head` to `launch()` on Gradio 6 (they go to `Blocks()` on Gradio 5).
 - `src/phra_farang_thai_tutor/ui/render.py` - `render_turn_html`, `render_chat`, `render_suggestion_html`, `render_keyword_html` (HTML escaping, toggles).
-- `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab. `PracticeHandlers` holds the logic (provider selection, new conversation, send) without Gradio components; `build_practice_tab` lays out the tab and returns a `PracticeTab` with the components other tabs need. A provider without a key is labelled "(no API key)" and selecting it is reverted with a warning (Gradio dropdowns can't disable a single choice). Errors go to an error panel under the chat that stays until closed and has a copy button, and are logged to the console. Defaults: `settings.DEFAULT_CONVERSATION_TYPE` (paying respects) and `DEFAULT_PARTNER` (senior monk).
-- `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab (table, edit form, export).
+- `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab. `PracticeHandlers` holds the logic (provider selection, new conversation, send) without Gradio components; `build_practice_tab` lays out the tab and returns a `PracticeTab` with the components other tabs need. A provider without a key is labelled "(no API key)" and selecting it is reverted with a warning (Gradio dropdowns can't disable a single choice). Errors go to an error panel under the chat that stays until closed and has a copy button, and are logged to the console. Defaults: `settings.DEFAULT_CONVERSATION_TYPE` (paying respects) and `DEFAULT_PARTNER` (senior monk). Keyword rows have Save and, for a word already in the bank whose keyword would fill empty fields, Update existing (`keyword_buttons`, exposed on `PracticeTab` for the History tab).
+- `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab: `VocabularyHandlers` (table, filters, form, save, delete, play) and `build_vocabulary_tab`, which uses the Practice tab's TTS model and voice; the table refreshes when the tab is opened.
 - `src/phra_farang_thai_tutor/ui/history.py` - The History tab.
 - `src/phra_farang_thai_tutor/ui/conversation_types.py` - The custom conversation types tab.
 - `src/phra_farang_thai_tutor/ui/styles.css` - The Thai font, correction box and keyword rows.
@@ -44,7 +44,7 @@ Other:
 
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
-- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_practice.py`, `tests/test_export.py` - Unit tests, one file per module.
+- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_practice.py`, `tests/test_vocabulary_ui.py`, `tests/test_export.py` - Unit tests, one file per module.
 - `tests/test_prompts.py` - Every built-in type × partner × level renders; placeholders, stray braces, section order, the Typhoon suffix, NFC data files, the output-format example is valid JSON with every key.
 - `tests/test_resources.py` - Every packaged data file loads.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
@@ -354,11 +354,11 @@ Update the file after completing each sub-task, not just after completing an ent
   - the table refreshes when the tab is opened and after every change
 - Saving an entry added by hand, or one whose Thai changed, (re)generates its audio.
 
-- [ ] 8.1 Write `vocab.py`, with `tests/test_vocab.py` (field mapping, merge rule, relative audio paths with a fake TTS).
-- [ ] 8.2 Connect the keyword **Save** buttons in the latest-turn panel, with duplicate handling and feedback.
-- [ ] 8.3 Build the `ui/vocabulary.py` layout: filters, table, edit form.
-- [ ] 8.4 Write loading, filtering and refreshing.
-- [ ] 8.5 Write selecting a row → edit, Save, Add new, Delete with confirmation, and Play (synthesising if the file is missing).
+- [x] 8.1 Write `vocab.py`, with `tests/test_vocab.py` (field mapping, merge rule, relative audio paths with a fake TTS).
+- [x] 8.2 Connect the keyword **Save** buttons in the latest-turn panel, with duplicate handling and feedback.
+- [x] 8.3 Build the `ui/vocabulary.py` layout: filters, table, edit form.
+- [x] 8.4 Write loading, filtering and refreshing.
+- [x] 8.5 Write selecting a row → edit, Save, Add new, Delete with confirmation, and Play (synthesising if the file is missing).
 
 ### 9.0 Export (`export.py`, Vocabulary tab)
 
