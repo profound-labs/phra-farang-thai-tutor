@@ -100,5 +100,4 @@ ANKI_MODEL_NAME = "Phra Farang Thai"
 
 # --- Repository --------------------------------------------------------------
 
-# Placeholder until the public repo exists (PRD Open Question 8).
-GITHUB_REPO = "<owner>/<repo>"
+GITHUB_REPO = "profound-labs/phra-farang-thai-tutor"

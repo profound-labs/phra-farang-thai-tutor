@@ -55,7 +55,7 @@ P3. Prompt texts and the built-in conversation types must be data files inside t
 P4. Launching:
 - **Locally:** a console script `phra-farang-thai-tutor` and `python -m phra_farang_thai_tutor` must both start the app.
 - **On Colab:** a launcher notebook `notebooks/colab.ipynb` must do the following in two cells:
-  1. `!pip install -q git+https://github.com/<owner>/<repo>@main`
+  1. `!pip install -q git+https://github.com/profound-labs/phra-farang-thai-tutor@main`
   2. `from phra_farang_thai_tutor.app import main; main()`
 
 The README must have an "Open in Colab" badge linking to the notebook.
@@ -308,4 +308,3 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 5. **Monastic tradition:** should the prompts assume the Thai Forest tradition (Dhammayut/Mahānikāya forest monasteries)? Should this be a setting?
 6. **Gemini model list:** which exact model IDs should be in the default list? Free-tier availability changes over time.
 7. **Export scope:** for repeated exports, should there be an "only entries added since the last export" option?
-8. **GitHub repo URL:** what is the repo owner/name, for the launcher notebook's `pip install git+https://github.com/<owner>/<repo>` line and the "Open in Colab" badge? Until it is known, both use a placeholder.

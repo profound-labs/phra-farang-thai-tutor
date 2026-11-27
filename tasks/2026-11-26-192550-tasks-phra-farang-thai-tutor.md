@@ -95,7 +95,7 @@ Update the file after completing each sub-task, not just after completing an ent
   - `DEFAULT_LEVEL`
   - `SERVER_NAME = "127.0.0.1"`, `SERVER_PORT = 7860`, `COLAB_SHARE = True`
   - `ANKI_MODEL_ID`, `ANKI_DECK_ID`, `ANKI_DECK_NAME`
-  - `GITHUB_REPO = "<owner>/<repo>"` (placeholder, PRD Open Question 8)
+  - `GITHUB_REPO = "profound-labs/phra-farang-thai-tutor"`
 - `config.py`:
   - `is_colab() -> bool`
   - `get_secret(name, aliases=()) -> str | None`: on Colab, `google.colab.userdata.get` with every exception caught; then `os.environ`
@@ -107,7 +107,7 @@ Update the file after completing each sub-task, not just after completing an ent
   - **Local:** `server_name`/`server_port`.
 - `notebooks/colab.ipynb`:
   - a Markdown cell with instructions (add the `GEMINI_API_KEY` / `OPENTYPHOON_API_KEY` / optional `HF_TOKEN` secrets with notebook access on; allow Drive when asked)
-  - cell 1: `!pip install -q "git+https://github.com/<owner>/<repo>@main"`
+  - cell 1: `!pip install -q "git+https://github.com/profound-labs/phra-farang-thai-tutor@main"`
   - cell 2: `from phra_farang_thai_tutor.app import main` and then `main()`
 
 - [x] 1.1 Create the `src/phra_farang_thai_tutor/` package with `__init__.py` (holding `__version__`), `__main__.py`, `pyproject.toml`, `.gitignore`, and empty `data/`, `data/prompts/`, `llm/` and `ui/` directories (with `__init__.py` files where they are packages).
@@ -120,7 +120,7 @@ Update the file after completing each sub-task, not just after completing an ent
 - [x] 1.4 Write `resources.py`: `load_text(relpath)` and `load_toml(relpath)`, using `importlib.resources.files("phra_farang_thai_tutor") / "data" / relpath` and `tomllib`.
 - [x] 1.5 Write a minimal `ui/__init__.py` `build_ui(config, storage=None, tts=None)`: `gr.Blocks` with the title, `styles.css` loaded via `resources`, a Google Fonts `<link>` for Sarabun/Noto Sans Thai in `head`, a status bar (which providers have keys, the DB path, the Drive status, warnings), and empty Practice, Vocabulary, History and Conversation types tabs.
 - [x] 1.6 Write `app.main()` with the local and Colab launch branches. Check that both `phra-farang-thai-tutor` and `python -m phra_farang_thai_tutor` work.
-- [x] 1.7 Create `notebooks/colab.ipynb` (valid nbformat 4 JSON with the Markdown cell and the two code cells) and a first `README.md` with the Open-in-Colab badge: `https://colab.research.google.com/github/<owner>/<repo>/blob/main/notebooks/colab.ipynb`.
+- [x] 1.7 Create `notebooks/colab.ipynb` (valid nbformat 4 JSON with the Markdown cell and the two code cells) and a first `README.md` with the Open-in-Colab badge: `https://colab.research.google.com/github/profound-labs/phra-farang-thai-tutor/blob/main/notebooks/colab.ipynb`.
 - [x] 1.8 Write `tests/conftest.py` (`tmp_data_dir`, `clean_env`) and `tests/test_config.py`:
   - `get_secret` with an env var and with an alias; a missing key returns None
   - `resolve_data_dir` locally with a tmp path, and in Colab mode with a fake mounter, both when it succeeds and when it fails (fallback plus warning)
@@ -421,7 +421,7 @@ Update the file after completing each sub-task, not just after completing an ent
 
 - [ ] 11.1 `python -m pytest` passes offline (disconnect from the network, or check that no test opens a socket).
 - [ ] 11.2 Local end-to-end run through the PRD Success Metrics: text and spoken round trips for each provider and speech method; the register-correction check (send ครับ as a monk); a 20-word romanisation spot-check against `resources/transliteration.md`; a 20-turn Typhoon run measuring the JSON parse rate (target 95% or more).
-- [ ] 11.3 Push to the public GitHub repo, fill in `<owner>/<repo>` in `settings.GITHUB_REPO`, the notebook and the README badge. Open the notebook from the badge in a fresh Colab runtime: install, run with the secrets, allow Drive, have a conversation, save vocab, export. Check that no runtime restart was needed. Reset the runtime, run again, and check that vocab and history are still there.
+- [ ] 11.3 Push to the public GitHub repo, fill in `profound-labs/phra-farang-thai-tutor` in `settings.GITHUB_REPO`, the notebook and the README badge. Open the notebook from the badge in a fresh Colab runtime: install, run with the secrets, allow Drive, have a conversation, save vocab, export. Check that no runtime restart was needed. Reset the runtime, run again, and check that vocab and history are still there.
 - [ ] 11.4 If the Colab install upgrades core packages and forces a restart, relax the version ranges in `pyproject.toml` until it doesn't. Otherwise, document the restart in the notebook.
 - [ ] 11.5 Write the open-question findings back into the PRD (speech-recognition accuracy, Typhoon JSON reliability and token budget, romanisation quality per provider), and adjust the defaults in `settings.py`.
 - [ ] 11.6 Finish `README.md`:
