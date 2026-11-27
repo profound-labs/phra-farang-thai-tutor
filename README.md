@@ -1,6 +1,6 @@
 # Phra Farang Thai Tutor
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/profound-labs/phra-farang-thai-tutor/blob/main/notebooks/colab.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/profound-labs/phra-farang-thai-tutor/blob/main/notebooks/phra-farang-thai-tutor.ipynb)
 
 Thai conversation practice for Western Buddhist monks ("Phra Farang").
 
