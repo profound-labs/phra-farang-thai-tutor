@@ -102,7 +102,7 @@ def provider_choices(config: Config) -> list[tuple[str, str]]:
 
 
 def default_provider(config: Config) -> str:
-    """The first provider that has a key, Gemini first. Gemini if none has one."""
+    """The first provider that has a key, Typhoon first. Typhoon if none has one."""
     available = config.available_providers()
     return available[0] if available else next(iter(settings.PROVIDER_LABELS))
 

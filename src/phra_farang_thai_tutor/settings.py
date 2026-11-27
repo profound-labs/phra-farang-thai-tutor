@@ -7,8 +7,8 @@ PROVIDER_TYPHOON = "typhoon"
 
 # Display labels for the provider dropdown, in order of preference for the default.
 PROVIDER_LABELS = {
-    PROVIDER_GEMINI: "Gemini",
     PROVIDER_TYPHOON: "Typhoon",
+    PROVIDER_GEMINI: "Gemini",
 }
 
 # The first entry in each list is the default model. Free-tier availability changes over time.
@@ -54,8 +54,8 @@ TTS_MODELS = {
     "lunarlist_onnx": {"voices": [None], "sample_rate": 22050},
 }
 
-DEFAULT_TTS_MODEL = "fastthaig2p"
-DEFAULT_VOICE = "thai_som"
+DEFAULT_TTS_MODEL = "makham"
+DEFAULT_VOICE = "newvoice_male"
 
 TTS_SPEED_MIN = 0.5
 TTS_SPEED_MAX = 1.5

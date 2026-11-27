@@ -48,14 +48,17 @@ def allowed_asr_methods(
 ) -> tuple[list[str], str, bool, str]:
     """`(choices, default, mic_enabled, reason)` for the Speech recognition dropdown.
 
-    Typhoon provider: only Typhoon ASR. Gemini provider: both, Gemini audio first and by
-    default. `mic_enabled`/`reason` describe the default method.
+    Typhoon provider: only Typhoon ASR. Gemini provider: both, Typhoon ASR first and by
+    default, unless only Gemini has a key. `mic_enabled`/`reason` describe the default method.
     """
     if provider == settings.PROVIDER_TYPHOON:
         choices = [ASR_TYPHOON]
     else:
-        choices = [ASR_GEMINI, ASR_TYPHOON]
-    default = choices[0]
+        choices = [ASR_TYPHOON, ASR_GEMINI]
+    usable = [
+        m for m in choices if asr_method_status(m, has_gemini_key, has_typhoon_key)[0]
+    ]
+    default = usable[0] if usable else choices[0]
     enabled, reason = asr_method_status(default, has_gemini_key, has_typhoon_key)
     return choices, default, enabled, reason
 

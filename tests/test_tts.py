@@ -80,8 +80,8 @@ def test_single_voice_model_gets_the_no_voice_choice():
 
 
 def test_default_voice_prefers_the_settings_voice():
-    assert default_voice("fastthaig2p") == settings.DEFAULT_VOICE == "thai_som"
-    assert default_voice("makham") == "newvoice_female"
+    assert default_voice("makham") == settings.DEFAULT_VOICE == "newvoice_male"
+    assert default_voice("fastthaig2p") == "thai_som"
     assert default_voice("makham_paradee") == NO_VOICE
 
 

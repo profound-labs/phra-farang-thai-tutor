@@ -98,12 +98,12 @@ def _handlers(tmp_data_dir, storage, llm, tts=None, **keys):
 
 def test_provider_without_key_is_labelled(tmp_data_dir):
     choices = provider_choices(_config(tmp_data_dir, gemini=None))
-    assert choices == [("Gemini" + NO_KEY_SUFFIX, "gemini"), ("Typhoon", "typhoon")]
+    assert choices == [("Typhoon", "typhoon"), ("Gemini" + NO_KEY_SUFFIX, "gemini")]
 
 
 @pytest.mark.parametrize(
     ("gemini", "typhoon", "expected"),
-    [("g", "t", "gemini"), (None, "t", "typhoon"), ("g", None, "gemini"), (None, None, "gemini")],
+    [("g", "t", "typhoon"), (None, "t", "typhoon"), ("g", None, "gemini"), (None, None, "typhoon")],
 )
 def test_default_provider_is_first_with_a_key(tmp_data_dir, gemini, typhoon, expected):
     assert default_provider(_config(tmp_data_dir, gemini=gemini, typhoon=typhoon)) == expected
@@ -238,8 +238,8 @@ def test_build_ui_with_practice_tab(tmp_data_dir, seeded):
 
     demo = build_ui(_config(tmp_data_dir), storage=seeded)
     tab = demo.practice  # type: ignore[attr-defined]
-    assert tab.provider.value == "gemini"
-    assert tab.model.value == model_choices("gemini")[0]
+    assert tab.provider.value == "typhoon"
+    assert tab.model.value == model_choices("typhoon")[0]
     assert tab.conv_type.value == dict(conversation_type_choices(seeded))[
         settings.DEFAULT_CONVERSATION_TYPE
     ]
@@ -387,7 +387,8 @@ def _audio_handlers(tmp_data_dir, storage, llm, transcriber=None, **keys):
 
 def test_asr_options_follow_provider_and_keys(tmp_data_dir, seeded):
     h = _audio_handlers(tmp_data_dir, seeded, FakeLLM(), typhoon=None)
-    assert h.asr_options("gemini") == ([ASR_GEMINI, ASR_TYPHOON], ASR_GEMINI, True, "")
+    # Typhoon ASR comes first, but without a Typhoon key Gemini audio is the default.
+    assert h.asr_options("gemini") == ([ASR_TYPHOON, ASR_GEMINI], ASR_GEMINI, True, "")
     choices, default, enabled, reason = h.asr_options("typhoon")
     assert (choices, default, enabled) == ([ASR_TYPHOON], ASR_TYPHOON, False)
     assert "Typhoon API key" in reason
@@ -452,7 +453,7 @@ def test_practice_tab_has_microphone(tmp_data_dir, seeded):
     from phra_farang_thai_tutor.ui import build_ui
 
     tab = build_ui(_config(tmp_data_dir), storage=seeded).practice  # type: ignore[attr-defined]
-    assert tab.asr_method.value == ASR_GEMINI
+    assert tab.asr_method.value == ASR_TYPHOON
     assert tab.mic.interactive is True
     assert tab.mic.sources == ["microphone"]
 
@@ -536,13 +537,13 @@ def test_save_keyword_tts_failure_is_reported_not_raised(tmp_data_dir, seeded):
 def test_preferences_default_when_nothing_saved(tmp_data_dir, seeded):
     h = _handlers(tmp_data_dir, seeded, FakeLLM())
     p = h.preferences()
-    assert p["provider"] == "gemini"
-    assert p["model"] == default_model("gemini")
-    assert p["asr_method"] == ASR_GEMINI
+    assert p["provider"] == "typhoon"
+    assert p["model"] == default_model("typhoon")
+    assert p["asr_method"] == ASR_TYPHOON
     assert p["conv_type"] == default_conversation_type(conversation_type_choices(seeded))
     assert p["partner"] == settings.DEFAULT_PARTNER
-    assert p["tts_model"] == settings.DEFAULT_TTS_MODEL
-    assert p["voice"] == default_voice(settings.DEFAULT_TTS_MODEL)
+    assert p["tts_model"] == settings.DEFAULT_TTS_MODEL == "makham"
+    assert p["voice"] == default_voice(settings.DEFAULT_TTS_MODEL) == "newvoice_male"
     assert p["speed"] == settings.TTS_SPEED_DEFAULT
     assert p["autoplay"] and p["show_rom"] and p["show_en"]
 
@@ -555,7 +556,7 @@ def test_preferences_round_trip(tmp_data_dir, seeded):
     values = {
         "provider": "typhoon", "model": model_choices("typhoon")[-1], "asr_method": ASR_TYPHOON,
         "conv_type": type_id, "partner": "lay_supporter", "level": "advanced",
-        "tts_model": "makham", "voice": "newvoice_male", "speed": 0.7,
+        "tts_model": "fastthaig2p", "voice": "thai_som", "speed": 0.7,
         "autoplay": False, "show_rom": False, "show_en": True,
     }
     assert set(values) == set(PREFERENCE_KEYS)

@@ -25,10 +25,10 @@ from phra_farang_thai_tutor.speech import (
 @pytest.mark.parametrize(
     ("provider", "gemini", "typhoon", "choices", "default", "enabled"),
     [
-        ("gemini", True, True, [ASR_GEMINI, ASR_TYPHOON], ASR_GEMINI, True),
-        ("gemini", True, False, [ASR_GEMINI, ASR_TYPHOON], ASR_GEMINI, True),
-        ("gemini", False, True, [ASR_GEMINI, ASR_TYPHOON], ASR_GEMINI, False),
-        ("gemini", False, False, [ASR_GEMINI, ASR_TYPHOON], ASR_GEMINI, False),
+        ("gemini", True, True, [ASR_TYPHOON, ASR_GEMINI], ASR_TYPHOON, True),
+        ("gemini", True, False, [ASR_TYPHOON, ASR_GEMINI], ASR_GEMINI, True),
+        ("gemini", False, True, [ASR_TYPHOON, ASR_GEMINI], ASR_TYPHOON, True),
+        ("gemini", False, False, [ASR_TYPHOON, ASR_GEMINI], ASR_TYPHOON, False),
         ("typhoon", True, True, [ASR_TYPHOON], ASR_TYPHOON, True),
         ("typhoon", False, True, [ASR_TYPHOON], ASR_TYPHOON, True),
         ("typhoon", True, False, [ASR_TYPHOON], ASR_TYPHOON, False),
