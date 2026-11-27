@@ -1,6 +1,6 @@
 # Phra Farang Thai Tutor
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/<owner>/<repo>/blob/main/notebooks/colab.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/profound-labs/phra-farang-thai-tutor/blob/main/notebooks/colab.ipynb)
 
 Thai conversation practice for Western Buddhist monks ("Phra Farang").
 
@@ -60,7 +60,7 @@ You need **Python 3.11 or newer** and **git**. Check with `python3 --version`.
 Get the code and install it in a virtual environment:
 
 ```sh
-git clone https://github.com/<owner>/<repo>.git phra-farang-thai-tutor
+git clone https://github.com/profound-labs/phra-farang-thai-tutor.git phra-farang-thai-tutor
 cd phra-farang-thai-tutor
 python3 -m venv .venv
 . .venv/bin/activate              # Windows: .venv\Scripts\activate
