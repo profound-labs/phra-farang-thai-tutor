@@ -590,3 +590,28 @@ def test_build_ui_uses_saved_preferences(tmp_data_dir, seeded):
     assert demo.practice.level.value == "advanced"
     assert demo.practice.speed.value == 0.8
     assert demo.practice.show_en.value is False
+
+
+def test_preferences_never_save_on_change_beside_a_choice_update(tmp_data_dir, seeded):
+    """Saving on `.change` of the provider or TTS model raced the handler that swaps the
+    model/voice choices, and Gradio rejected the old value: "Value: thai_som is not in the
+    list of choices: ['th_f_1', ...]". Saves must run on user input, and after the choice
+    update for the provider and TTS model."""
+    from phra_farang_thai_tutor.ui import build_ui
+
+    demo = build_ui(_config(tmp_data_dir), storage=seeded)
+    tab = demo.practice  # type: ignore[attr-defined]
+    fns = demo.fns
+    saves = [f for f in fns.values() if f.fn and f.fn.__name__ == "on_pref_change"]
+    assert saves
+    assert not any(event == "change" for f in saves for _, event in f.targets)
+
+    def chained_after(component) -> bool:
+        return any(
+            f.trigger_after is not None
+            and (component._id, "input") in fns[f.trigger_after].targets
+            for f in saves
+        )
+
+    assert chained_after(tab.provider)
+    assert chained_after(tab.tts_model)

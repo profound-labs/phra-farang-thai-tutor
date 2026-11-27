@@ -845,6 +845,21 @@ def build_practice_tab(
         queue=False,
     )
 
+    pref_components = [
+        provider, model, asr_method, conv_type, partner, level,
+        tts_model, voice, speed, autoplay, show_rom, show_en,
+    ]
+
+    def on_pref_change(*values):
+        handlers.save_preferences(dict(zip(PREFERENCE_KEYS, values, strict=True)))
+
+    # Settings are saved on user input only, never on `.change`. A `.change` save on the
+    # provider or TTS model would run at the same time as the handler that swaps the model
+    # or voice choices, and send the old model or voice against the new choices, which
+    # Gradio rejects ("Value: thai_som is not in the list of choices: ['th_f_1', ...]").
+    # So those two save in a `.then()`, after the dependent dropdowns have been updated.
+    save_prefs = {"fn": on_pref_change, "inputs": pref_components, "queue": False}
+
     def mic_updates(enabled: bool, reason: str) -> tuple[Any, Any, Any]:
         """Updates for `[mic, send_rec_btn, mic_note]`."""
         return (
@@ -873,7 +888,7 @@ def build_practice_tab(
         outputs=[provider, model, previous_provider, asr_method, *mic_outputs,
                  *error_outputs],
         queue=False,
-    )
+    ).then(**save_prefs)
 
     asr_method.input(
         lambda method: mic_updates(*handlers.asr_status(method)),
@@ -891,7 +906,7 @@ def build_practice_tab(
 
     tts_model.input(
         on_tts_model, inputs=[tts_model], outputs=[voice, tts_note], queue=False
-    )
+    ).then(**save_prefs)
 
     def on_new(
         type_id, partner_key, level_key, prov, mdl, session, ver, rom, en, txt,
@@ -1022,16 +1037,10 @@ def build_practice_tab(
             on_toggle, inputs=[state, show_rom, show_en], outputs=[chatbot], queue=False
         )
 
-    pref_components = [
-        provider, model, asr_method, conv_type, partner, level,
-        tts_model, voice, speed, autoplay, show_rom, show_en,
-    ]
-
-    def on_pref_change(*values):
-        handlers.save_preferences(dict(zip(PREFERENCE_KEYS, values, strict=True)))
-
-    for component in pref_components:
-        component.change(on_pref_change, inputs=pref_components, queue=False)
+    for component in (model, asr_method, conv_type, partner, level, voice, autoplay,
+                      show_rom, show_en):
+        component.input(**save_prefs)
+    speed.release(**save_prefs)
 
     def on_page_load():
         """Show the saved settings: the page may have been opened before they changed."""
