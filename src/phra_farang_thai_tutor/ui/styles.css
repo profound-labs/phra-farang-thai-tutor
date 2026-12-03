@@ -224,6 +224,35 @@ body:not(.pftt-status-shown) .status-bar {
   font-size: 1.15em;
 }
 
+/* Gradio gives a Checkbox no minimum width (it ignores `min_width`), so in the filter
+   row it shrank to nothing on narrow screens instead of wrapping to a line of its own. */
+.monastic-filter {
+  min-width: min(160px, 100%) !important;
+}
+
+/* Narrow screens: the Dataframe sizes its columns from the header cells, capped at the
+   table's width, so many columns end up a few letters wide. A minimum width per header
+   cell keeps them readable, and the table scrolls sideways instead. */
+@media (max-width: 640px) {
+  .history-table .header-cell,
+  .vocab-table .header-cell {
+    min-width: 7.5em;
+  }
+
+  .history-table .header-cell:first-child {
+    min-width: 3.5em;
+  }
+
+  .history-table .header-cell:nth-child(2),
+  .vocab-table .header-cell:nth-child(6) {
+    min-width: 14em;
+  }
+
+  .vocab-table .header-cell:nth-child(3) {
+    min-width: 10em;
+  }
+}
+
 /* --- Playback speed: our 0.25× / 0.5× / 1× buttons (SPEED_SCRIPT) replace the player's
    own button, which steps through speeds and resets for every new phrase. --- */
 button.playback[aria-label^="Adjust playback speed"] {

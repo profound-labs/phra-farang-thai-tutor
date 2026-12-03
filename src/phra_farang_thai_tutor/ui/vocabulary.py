@@ -216,7 +216,9 @@ def build_vocabulary_tab(
             label="Search", placeholder="Thai, romanisation or English", scale=3
         )
         tag = gr.Dropdown(handlers.tag_choices(), value=ALL_TAGS, label="Tag", scale=2)
-        monastic = gr.Checkbox(label="Monastic terms only", scale=1)
+        monastic = gr.Checkbox(
+            label="Monastic terms only", scale=1, elem_classes=["monastic-filter"]
+        )
         export_toggle = gr.Button(
             EXPORT_SHOW, size="sm", scale=0, min_width=110, elem_classes=["export-toggle"]
         )
