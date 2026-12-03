@@ -80,7 +80,7 @@ def _provider(client: FakeOpenAI) -> TyphoonProvider:
 
 class TestTrimHistory:
     def test_empty_history(self):
-        assert trim_history("system", [], budget_chars=5000) == []
+        assert trim_history([], budget_chars=5000) == []
 
     def test_keeps_latest_turns(self):
         """When the budget is tight, only the most recent turns are kept."""
@@ -90,31 +90,36 @@ class TestTrimHistory:
             ChatMessage(role="user", text="C" * 100),
             ChatMessage(role="assistant", text="D" * 100),
         ]
-        result = trim_history("S" * 100, history, budget_chars=500)
-        # Should drop the older, larger turns and keep the recent smaller ones.
-        assert len(result) >= 1
-        # The last turn must always be present.
-        assert result[-1].text == "D" * 100
+        result = trim_history(history, budget_chars=500)
+        assert [m.text[0] for m in result] == ["C", "D"]
 
     def test_all_fit(self):
         history = [
             ChatMessage(role="user", text="hi"),
             ChatMessage(role="assistant", text="hello"),
         ]
-        result = trim_history("system", history, budget_chars=50000)
+        result = trim_history(history, budget_chars=50000)
         assert len(result) == 2
 
     def test_always_keeps_at_least_one(self):
         """Even if the budget is tiny, the most recent turn is kept."""
         history = [ChatMessage(role="user", text="A" * 10000)]
-        result = trim_history("S" * 50000, history, budget_chars=100)
+        result = trim_history(history, budget_chars=100)
         assert len(result) == 1
 
-    def test_long_system_prompt_still_allows_history(self):
-        """A long system prompt doesn't zero out the history budget (min 2000 chars)."""
-        history = [ChatMessage(role="user", text="Hello")]
-        result = trim_history("S" * 20000, history, budget_chars=14000)
-        assert len(result) == 1
+    def test_max_messages(self):
+        """No more than *max_messages* are kept, even when they fit the budget."""
+        history = [ChatMessage(role="user", text=str(i)) for i in range(10)]
+        result = trim_history(history, budget_chars=50000, max_messages=4)
+        assert [m.text for m in result] == ["6", "7", "8", "9"]
+
+    def test_default_budget_keeps_a_long_conversation(self):
+        """The defaults keep a realistic 30-message practice conversation whole."""
+        history = [
+            ChatMessage(role="user" if i % 2 == 0 else "assistant", text="ก" * 200)
+            for i in range(30)
+        ]
+        assert len(trim_history(history)) == 30
 
 
 # ---------------------------------------------------------------------------

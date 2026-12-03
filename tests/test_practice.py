@@ -225,9 +225,9 @@ def test_send_uses_the_currently_selected_provider(tmp_data_dir, seeded):
     llm = FakeLLM(_result(), _result())
     h = _handlers(tmp_data_dir, seeded, llm)
     state = _new(h, seeded).state
-    h.send("สวัสดี", state, "typhoon", "typhoon-v2.1-12b-instruct")
+    h.send("สวัสดี", state, "typhoon", "typhoon-v2.5-30b-a3b-instruct")
     assert llm.calls[-1]["provider_name"] == "typhoon"
-    assert llm.calls[-1]["model"] == "typhoon-v2.1-12b-instruct"
+    assert llm.calls[-1]["model"] == "typhoon-v2.5-30b-a3b-instruct"
 
 
 # --- layout ---------------------------------------------------------------------------

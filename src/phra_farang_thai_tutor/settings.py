@@ -17,9 +17,10 @@ GEMINI_MODELS = [
     "gemini-2.5-flash-lite",
 ]
 
+# typhoon-v2.1-12b-instruct was retired: the API answers "Model not found" (checked
+# 2026-12-03).
 TYPHOON_MODELS = [
     "typhoon-v2.5-30b-a3b-instruct",  # 128K context
-    "typhoon-v2.1-12b-instruct",  # 56K context
 ]
 
 MODELS_BY_PROVIDER = {
@@ -37,9 +38,15 @@ TYPHOON_ASR_MODEL = "typhoon-asr-realtime"
 
 # The API default is 150 tokens, far too short for the JSON reply.
 TYPHOON_MAX_TOKENS = 2048
-# The 8192-token limit is shared between the prompt and the reply, so long histories are
-# trimmed to the most recent turns. Measured in characters as a rough proxy for tokens.
-TYPHOON_PROMPT_BUDGET_CHARS = 14000
+# The history sent with each request: the most recent messages, up to both limits. It is
+# budgeted apart from the system prompt (about 13,800 characters, 4,400 tokens).
+# Some Typhoon docs give an 8K-token limit shared by prompt and reply, but the API accepts
+# prompts of over 31K tokens (checked 2026-12-03), and the model has a 128K context. The
+# limits are here because Typhoon does best with short contexts (its prompting guide
+# prefers single-turn exchanges), not because of the API. The prompt averages about
+# 3 characters per token, so 24,000 characters is roughly 8K tokens.
+TYPHOON_HISTORY_BUDGET_CHARS = 24000
+TYPHOON_HISTORY_MAX_MESSAGES = 40
 TYPHOON_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "repetition_penalty": 1.05}
 
 # --- Text-to-speech (PyThaiTTS) -----------------------------------------------

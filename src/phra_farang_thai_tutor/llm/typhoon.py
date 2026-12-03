@@ -1,7 +1,7 @@
 """Typhoon provider: SCB 10X's Thai-specialised LLM via the OpenAI-compatible API.
 
 The Typhoon API has no JSON mode, so the system prompt asks for JSON and the response
-is parsed leniently.  History is trimmed to fit the small context budget.
+is parsed leniently.  Only the most recent messages of the history are sent.
 """
 
 from __future__ import annotations
@@ -14,6 +14,9 @@ from phra_farang_thai_tutor.llm.base import LLMError
 from phra_farang_thai_tutor.models import ChatMessage
 
 log = logging.getLogger(__name__)
+
+# Rough per-message overhead for the role and chat template, in characters.
+MESSAGE_OVERHEAD_CHARS = 50
 
 # Cache clients by key.
 _clients: dict[str, Any] = {}
@@ -36,26 +39,25 @@ make_client = _make_client
 
 
 def trim_history(
-    system_prompt: str,
     history: list[ChatMessage],
     budget_chars: int | None = None,
+    max_messages: int | None = None,
 ) -> list[ChatMessage]:
-    """Keep the most recent turns that fit within the character budget.
+    """Keep the most recent messages that fit within both limits.
 
-    The *budget_chars* covers the **history only**, not the system prompt, so even
-    a very long prompt still allows a few turns of context.
+    *budget_chars* covers the history only; the system prompt is not counted. Each
+    message counts its text plus a rough overhead for its role. The latest message is
+    always kept, however long it is.
     """
     if budget_chars is None:
-        budget_chars = settings.TYPHOON_PROMPT_BUDGET_CHARS
-    # Reserve a separate budget for history (at least 2000 chars).
-    history_budget = max(budget_chars - len(system_prompt), 2000)
-    if not history:
-        return []
+        budget_chars = settings.TYPHOON_HISTORY_BUDGET_CHARS
+    if max_messages is None:
+        max_messages = settings.TYPHOON_HISTORY_MAX_MESSAGES
     kept: list[ChatMessage] = []
     total = 0
     for msg in reversed(history):
-        total += len(msg.text) + 50  # rough overhead for role/formatting
-        if total > history_budget and kept:
+        total += len(msg.text) + MESSAGE_OVERHEAD_CHARS
+        if kept and (total > budget_chars or len(kept) >= max_messages):
             break
         kept.append(msg)
     kept.reverse()
@@ -93,7 +95,7 @@ class TyphoonProvider:
 
         client = self._client()
 
-        trimmed = trim_history(system_prompt, history)
+        trimmed = trim_history(history)
 
         messages: list[dict[str, str]] = [
             {"role": "system", "content": system_prompt},

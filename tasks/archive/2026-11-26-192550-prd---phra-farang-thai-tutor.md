@@ -95,7 +95,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 
 16. The UI must have an **LLM provider** dropdown (*Gemini*, *Typhoon*) and a **model** dropdown whose options depend on the provider. Both model lists are hard-coded constants in `settings.py`, and the first entry in each list is the default:
     - Gemini: free-tier models, e.g. `gemini-2.5-flash`, `gemini-2.5-flash-lite`
-    - Typhoon: `typhoon-v2.5-30b-a3b-instruct` (128K context) and `typhoon-v2.1-12b-instruct` (56K context)
+    - Typhoon: `typhoon-v2.5-30b-a3b-instruct` (128K context). `typhoon-v2.1-12b-instruct` (56K context) was in the list until it was retired (the API answers "Model not found", checked 2026-12-03).
 
     The user can switch provider in the middle of a conversation. The next turn is sent to the new provider with the same history. Each message records which provider and model produced it.
 17. The UI must have a **conversation type** dropdown with these built-in types:
@@ -262,7 +262,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 - **Typhoon API** (from https://docs.opentyphoon.ai/en/):
   - It is OpenAI-compatible: use the `openai` package with `base_url="https://api.opentyphoon.ai/v1"` and `api_key=<OPENTYPHOON_API_KEY>`. Calls are `client.chat.completions.create(...)` and `client.audio.transcriptions.create(...)`.
   - Rate limits for each chat model: 5 requests/s, 200 requests/min. ASR: 100 requests/min. A rate-limit error is HTTP 429 with `"code": "rate_limit_exceeded"`.
-  - `max_tokens` defaults to **150**, which is too short for the JSON reply. Set it explicitly, e.g. 2048. The docs say the limit of 8192 tokens is shared with the prompt, so the system prompt (with the transliteration rules) plus history plus reply must fit in that. Long conversations need the history trimmed to the most recent turns for Typhoon.
+  - `max_tokens` defaults to **150**, which is too short for the JSON reply. Set it explicitly, e.g. 2048. The docs say the limit of 8192 tokens is shared with the prompt, but in practice the API accepts much longer prompts (see Open Question 1b). Long conversations still send only the most recent turns to Typhoon.
   - Recommended sampling settings: `temperature` 0.6, `top_p` 0.95, `repetition_penalty` 1.05. `repetition_penalty` is not a standard OpenAI parameter, so pass it via `extra_body`.
   - Typhoon has no JSON mode and no list-models endpoint, so both model lists stay hard-coded.
   - The API is described as a free "research showcase" in beta. Expect occasional downtime, and treat Gemini as the fallback.
@@ -303,7 +303,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 1a. **Typhoon structured output:** is a JSON-only prompt with lenient parsing reliable enough, or should Typhoon use tool calling to return the reply? Decide after testing both on `typhoon-v2.5-30b-a3b-instruct`.
     - *Status:* the JSON-only prompt with lenient parsing is implemented. The parse rate over a 20-turn run has not been measured.
 1b. **Typhoon token budget:** does the 8192-token limit really include the prompt for the 128K-context model? If it does, how many history turns should be kept, and should the transliteration section be shortened for Typhoon?
-    - *Status:* whether the limit includes the prompt is not yet confirmed. The built-in types' system prompts are about 12,900–13,800 characters, nearly all of `TYPHOON_PROMPT_BUDGET_CHARS = 14000`, so the history sent to Typhoon is held to its minimum of about 2,000 characters (the latest few turns).
+    - *Status:* answered (2026-12-03). The docs contradict each other: the models page gives 128K, while the tokens page and API reference give 8K shared by prompt and reply. Measured on the API, the 8K limit is not enforced for `typhoon-v2.5-30b-a3b-instruct`: a 31,183-token prompt was answered in 4.6 s, and `max_tokens=12000` was accepted. The built-in types' system prompts are 4,280–4,460 tokens (13,300–13,900 characters, about 3.1 characters per token); the transliteration section alone is 1,305 tokens and is kept, since the romanisation depends on it. The old 14,000-character budget left history at its 2,000-character minimum, so Typhoon forgot the conversation after a few turns. History now has its own budget, apart from the system prompt: up to `TYPHOON_HISTORY_BUDGET_CHARS = 24000` (about 8K tokens) and `TYPHOON_HISTORY_MAX_MESSAGES = 40`. The cap follows Typhoon's prompting guide, which says the model does best with short contexts.
 1c. **Romanisation quality:** Typhoon is stronger in Thai, but it may follow the Jayasaro scheme and its tone marks less reliably than Gemini. Should one provider be preferred for romanisation?
     - *Status:* not yet spot-checked.
 2. **Tone-mark details:** should the tone mark go on the first vowel letter of a diphthong (e.g. `kháo` vs `khaó`)? Are any example words with the final tone marks wanted in `transliteration_rules.md`?

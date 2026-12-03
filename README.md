@@ -208,6 +208,9 @@ python -m pytest
 
 The tests run offline: they never call an API or download a TTS model.
 
+How the system prompt and the conversation history are sized for each provider is
+explained in [docs/prompt-budget.md](docs/prompt-budget.md).
+
 ## Credits
 
 - [PyThaiTTS](https://github.com/PyThaiNLP/PyThaiTTS) for Thai text-to-speech.
