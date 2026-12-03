@@ -152,12 +152,84 @@ def start_conversation(
         )
     except LLMError as err:
         if err.kind != "bad_response":
+            # Nothing was said: don't leave an empty conversation in the history.
+            storage.delete_conversation(conversation_id)
             raise
         state.turns.append(_error_turn(err))
         return state
 
     _store_reply(state, storage, result, provider, model)
     return state
+
+
+def _conversation_type_of(storage: Storage, row: dict[str, Any]) -> dict[str, Any]:
+    """The conversation's type, or the fallback type if it was deleted since."""
+    type_id = row.get("conversation_type_id")
+    conv_type = storage.get_conversation_type(type_id) if type_id else None
+    if conv_type is None:
+        conv_type = storage.get_conversation_type_by_name(settings.FALLBACK_CONVERSATION_TYPE)
+    return conv_type or {"id": None, "name": settings.FALLBACK_CONVERSATION_TYPE}
+
+
+def _known_key(choices: list[tuple[str, str]], key: str, default: str) -> str:
+    return key if key in [k for _, k in choices] else default
+
+
+def load_conversation_state(storage: Storage, conversation_id: int) -> SessionState:
+    """Rebuild the `SessionState` of a stored conversation, to read or continue it.
+
+    A partner or level that no longer exists gets its default, and a deleted conversation
+    type is replaced by `settings.FALLBACK_CONVERSATION_TYPE`. Raises `KeyError` if there
+    is no such conversation.
+    """
+    row = storage.get_conversation(conversation_id)
+    if row is None:
+        raise KeyError(f"Conversation {conversation_id} not found.")
+    state = SessionState(
+        conversation_id=conversation_id,
+        conv_type=_conversation_type_of(storage, row),
+        partner=_known_key(
+            prompts.partner_choices(), row["partner_role"], settings.DEFAULT_PARTNER
+        ),
+        level=_known_key(prompts.level_choices(), row["level"], settings.DEFAULT_LEVEL),
+    )
+    for message in storage.list_messages(conversation_id):
+        if message["role"] == "user":
+            _load_user_message(state, message)
+        else:
+            _load_assistant_message(state, message)
+    return state
+
+
+def _load_user_message(state: SessionState, message: dict[str, Any]) -> None:
+    transcript = message.get("transcript") or ""
+    text = message.get("user_text") or transcript
+    if not text:
+        return  # a recording whose request never finished: there is nothing to show
+    state.turns.append(
+        make_turn("user", text=text, transcript=transcript, message_id=message["id"])
+    )
+    state.history.append(ChatMessage(role="user", text=text))
+
+
+def _load_assistant_message(state: SessionState, message: dict[str, Any]) -> None:
+    content = message.get("content_json") or ""
+    try:
+        result = TurnResult.model_validate_json(content)
+    except ValueError:
+        state.turns.append(
+            make_turn(
+                "assistant",
+                text=content,
+                error="This stored reply could not be read.",
+                raw_text=content,
+                message_id=message["id"],
+            )
+        )
+        return
+    state.turns.append(_assistant_turn(result, message["id"]))
+    state.history.append(ChatMessage(role="assistant", text=result.reply_thai))
+    state.last_turn = result
 
 
 def has_unanswered_user_turn(state: SessionState) -> bool:

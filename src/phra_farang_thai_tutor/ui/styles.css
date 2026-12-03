@@ -196,6 +196,10 @@
 
 /* --- Vocabulary tab --- */
 
+.history-table td:first-child {
+  opacity: 0.6;
+}
+
 .vocab-table td:first-child,
 .thai-input textarea,
 .thai-input input {

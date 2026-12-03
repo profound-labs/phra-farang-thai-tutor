@@ -82,6 +82,8 @@ DEFAULT_LEVEL = "beginner"
 DEFAULT_PARTNER = "senior_monk"
 # The name of a built-in type in `data/conversation_types.toml`.
 DEFAULT_CONVERSATION_TYPE = "Paying respects to a senior monk"
+# The built-in type a past conversation is continued with if its own type was deleted.
+FALLBACK_CONVERSATION_TYPE = "Free conversation"
 
 # --- Server ------------------------------------------------------------------
 

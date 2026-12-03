@@ -43,7 +43,7 @@ from phra_farang_thai_tutor.vocab import VocabService
 
 if TYPE_CHECKING:
     from phra_farang_thai_tutor.config import Config
-    from phra_farang_thai_tutor.models import Keyword
+    from phra_farang_thai_tutor.models import Keyword, TurnResult
     from phra_farang_thai_tutor.storage import Storage
     from phra_farang_thai_tutor.tts import TTSManager
 
@@ -397,6 +397,14 @@ class PracticeHandlers:
 
     # -- conversation --
 
+    def conversation_problem(self, state: SessionState) -> str:
+        """Why nothing can be sent in this conversation, or ""."""
+        if state.conversation_id is None:
+            return "Click “New conversation” first."
+        if self.storage.get_conversation(state.conversation_id) is None:
+            return "This conversation was deleted. Click “New conversation”."
+        return ""
+
     def _llm_error(self, err: LLMError, provider: str) -> str:
         logger.warning("LLM error (%s, %s): %s", provider, err.kind, err.user_message)
         return friendly_error(err, self.other_provider_available(provider))
@@ -453,8 +461,9 @@ class PracticeHandlers:
 
         if not (text or "").strip():
             return kept()
-        if current.conversation_id is None:
-            return kept("Click “New conversation” first.")
+        problem = self.conversation_problem(current)
+        if problem:
+            return kept(problem)
         if not self.has_key(provider):
             return kept(self.no_key_message(provider))
         try:
@@ -490,8 +499,9 @@ class PracticeHandlers:
 
         if not audio_path:
             return kept("Record something first: click the microphone, speak, then stop.")
-        if current.conversation_id is None:
-            return kept("Click “New conversation” first.")
+        problem = self.conversation_problem(current)
+        if problem:
+            return kept(problem)
         if not self.has_key(provider):
             return kept(self.no_key_message(provider))
         enabled, reason = self.asr_status(asr_method)
@@ -543,7 +553,8 @@ class PracticeTab:
     asr_method: Any
     mic: Any
     error_outputs: list[Any]
-    keyword_buttons: Any
+    turn_panel: Any  # a reply's details, for a `gr.render` block
+    play: Any  # `(text, tts_model, voice, speed) -> (player, panel, box)` updates
     page_load: dict[str, Any]  # `demo.load(**tab.page_load)` shows the saved settings
     handlers: PracticeHandlers
 
@@ -552,6 +563,49 @@ def _chatbot_kwargs(gr_module: Any) -> dict[str, Any]:
     """Gradio 5 needs `type="messages"`; Gradio 6 only has the messages format."""
     params = inspect.signature(gr_module.Chatbot.__init__).parameters
     return {"type": "messages"} if "type" in params else {}
+
+
+def chat_component(label: str, **kwargs: Any) -> Any:
+    """A conversation view. Each AI message gets one feedback button, shown as ▶ (play)."""
+    kwargs.setdefault("elem_classes", ["practice-chat"])
+    return gr.Chatbot(
+        label=label,
+        feedback_options=(PLAY_FEEDBACK,),
+        **_chatbot_kwargs(gr),
+        **kwargs,
+    )
+
+
+def error_updates(error: str) -> tuple[Any, Any]:
+    """Updates for an error panel's `[panel, box]`. Without an error, leave them as they
+    are, so an earlier message stays until the user closes it.
+
+    TTS failures go here too: the panel is persistent, and its text can be selected and
+    copied (unlike `gr.Warning`, which disappears after a few seconds).
+    """
+    if not error:
+        return gr.update(), gr.update()
+    return gr.update(visible=True), gr.update(value=error)
+
+
+def build_error_panel() -> list[Any]:
+    """An error panel that stays until closed. Returns `[panel, box]`, for `error_updates`."""
+    with gr.Group(visible=False, elem_classes=["error-panel"]) as panel:
+        box = gr.Textbox(
+            label="Error",
+            interactive=False,
+            lines=2,
+            max_lines=12,
+            **_copy_button_kwargs(gr),
+        )
+        close_btn = gr.Button("Close", size="sm")
+    outputs = [panel, box]
+    close_btn.click(
+        lambda: (gr.update(visible=False), gr.update(value="")),
+        outputs=outputs,
+        queue=False,
+    )
+    return outputs
 
 
 def _copy_button_kwargs(gr_module: Any) -> dict[str, Any]:
@@ -585,17 +639,6 @@ def build_practice_tab(
     version = gr.State(0)
     previous_provider = gr.State(provider0)
 
-    def show_error(error: str) -> tuple[Any, Any]:
-        """Updates for `[error_panel, error_box]`. Without an error, leave them as they are,
-        so an earlier message stays until the user closes it.
-
-        TTS failures go here too: the panel is persistent, and its text can be selected and
-        copied (unlike `gr.Warning`, which disappears after a few seconds).
-        """
-        if not error:
-            return gr.update(), gr.update()
-        return gr.update(visible=True), gr.update(value=error)
-
     def speak_and_play(
         text: str, model: str, voice_value: str | None, speed_value: float
     ) -> tuple[Any, str]:
@@ -610,13 +653,10 @@ def build_practice_tab(
     def play(text: str, model: str, voice_value: str | None, speed_value: float):
         """A play-button handler: the player and the persistent message panel."""
         audio, error = speak_and_play(text, model, voice_value, speed_value)
-        return audio, *show_error(error)
+        return audio, *error_updates(error)
 
-    def keyword_buttons(keyword: Keyword, type_name: str) -> None:
-        """A keyword's Save and Update existing buttons, inside a `gr.render` block.
-
-        Also used by the History tab for keywords of earlier turns.
-        """
+    def keyword_buttons(keyword: Keyword, type_name: str, errors: list[Any]) -> None:
+        """A keyword's Save and Update existing buttons, inside a `gr.render` block."""
         status = handlers.keyword_status(keyword, type_name)
         save_btn = gr.Button(
             status.save_label, size="sm", scale=0, min_width=70,
@@ -625,7 +665,7 @@ def build_practice_tab(
         update_btn = gr.Button(
             UPDATE_LABEL, size="sm", scale=0, min_width=70, visible=status.show_update,
         )
-        outputs = [save_btn, update_btn, *error_outputs]
+        outputs = [save_btn, update_btn, *errors]
 
         def apply(result: KeywordStatus):
             if result.info:
@@ -633,7 +673,7 @@ def build_practice_tab(
             return (
                 gr.update(value=result.save_label, interactive=result.save_enabled),
                 gr.update(visible=result.show_update),
-                *show_error(result.error),
+                *error_updates(result.error),
             )
 
         def on_save(m, v, kw=keyword, name=type_name):
@@ -646,6 +686,70 @@ def build_practice_tab(
 
         save_btn.click(on_save, inputs=[tts_model, voice], outputs=outputs)
         update_btn.click(on_update, inputs=[tts_model, voice], outputs=outputs)
+
+    def turn_panel(
+        result: TurnResult,
+        rom: bool,
+        en: bool,
+        type_name: str,
+        player: Any,
+        errors: list[Any],
+        text_box: Any = None,
+    ) -> None:
+        """One reply's play buttons, corrections, suggestions and keywords, inside a
+        `gr.render` block. Clicking a suggested reply copies it into `text_box`; without
+        one (a past conversation) it plays the phrase.
+
+        The audio uses this tab's TTS settings. Also used by the History tab.
+        """
+
+        def play_on(button: Any, phrase: str) -> None:
+            button.click(
+                lambda m, v, s, t=phrase: play(t, m, v, s),
+                inputs=[tts_model, voice, speed],
+                outputs=[player, *errors],
+            )
+
+        def thai_button(label: str) -> Any:
+            return gr.Button(
+                label, size="sm", scale=0, min_width=120, elem_classes=["thai-button"]
+            )
+
+        if result.reply_thai:
+            play_on(
+                gr.Button("🔊 Play reply", size="sm", scale=0, min_width=110),
+                result.reply_thai,
+            )
+        if result.corrections:
+            gr.Markdown("**Corrections**")
+            for correction in result.corrections:
+                if correction.corrected_thai:
+                    play_on(
+                        thai_button(f"🔊 {correction.corrected_thai}"),
+                        correction.corrected_thai,
+                    )
+        if result.suggested_replies:
+            hint = " (click to use)" if text_box is not None else ""
+            gr.Markdown(f"**Suggested replies**{hint}")
+            for suggestion in result.suggested_replies:
+                with gr.Row(elem_classes=["suggestion-row"], equal_height=True):
+                    phrase_btn = thai_button(suggestion.thai)
+                    gr.HTML(render_suggestion_html(suggestion, rom, en))
+                    play_on(
+                        gr.Button("🔊", size="sm", scale=0, min_width=50), suggestion.thai
+                    )
+                if text_box is None:
+                    play_on(phrase_btn, suggestion.thai)
+                else:
+                    phrase_btn.click(
+                        lambda t=suggestion.thai: t, outputs=[text_box], queue=False
+                    )
+        if result.keywords:
+            gr.Markdown("**Keywords**")
+            for keyword in result.keywords:
+                with gr.Row(elem_classes=["keyword-row"], equal_height=True):
+                    gr.HTML(render_keyword_html(keyword, rom, en))
+                    keyword_buttons(keyword, type_name, errors)
 
     with gr.Row(equal_height=False, elem_id=PRACTICE_ROW_ID):
         with gr.Column(scale=1, min_width=240, elem_classes=["practice-settings"]):
@@ -704,27 +808,14 @@ def build_practice_tab(
             show_en = gr.Checkbox(value=prefs0["show_en"], label="Show English")
 
         with gr.Column(scale=3, min_width=320, elem_classes=["practice-main"]):
-            chatbot = gr.Chatbot(
-                label="Conversation",
+            chatbot = chat_component(
+                "Conversation",
                 height=520,
-                elem_classes=["practice-chat"],
                 placeholder="Choose the settings and click **New conversation**. "
                 "The AI will speak first.",
-                # One feedback button per AI message, shown as ▶ (play).
-                feedback_options=(PLAY_FEEDBACK,),
-                **_chatbot_kwargs(gr),
             )
             # Errors stay here until closed, so they can be read and copied.
-            with gr.Group(visible=False, elem_classes=["error-panel"]) as error_panel:
-                error_box = gr.Textbox(
-                    label="Error",
-                    interactive=False,
-                    lines=2,
-                    max_lines=12,
-                    **_copy_button_kwargs(gr),
-                )
-                close_error_btn = gr.Button("Close", size="sm")
-            error_outputs = [error_panel, error_box]
+            error_outputs = build_error_panel()
             with gr.Row(equal_height=True):
                 text = gr.Textbox(
                     show_label=False,
@@ -780,70 +871,13 @@ def build_practice_tab(
                     session: SessionState, _version: int, rom: bool, en: bool
                 ) -> None:
                     result = session.last_turn if session else None
-                    if result is None:
-                        return
-                    if result.reply_thai:
-                        gr.Button(
-                            "🔊 Play reply", size="sm", scale=0, min_width=110
-                        ).click(
-                            lambda m, v, s, t=result.reply_thai: play(t, m, v, s),
-                            inputs=[tts_model, voice, speed],
-                            outputs=[now_playing, *error_outputs],
+                    if result is not None:
+                        turn_panel(
+                            result, rom, en, conv_type_name(session), now_playing,
+                            error_outputs, text,
                         )
-                    if result.corrections:
-                        gr.Markdown("**Corrections**")
-                        for correction in result.corrections:
-                            if not correction.corrected_thai:
-                                continue
-                            gr.Button(
-                                f"🔊 {correction.corrected_thai}",
-                                size="sm",
-                                scale=0,
-                                min_width=120,
-                                elem_classes=["thai-button"],
-                            ).click(
-                                lambda m, v, s, t=correction.corrected_thai: play(
-                                    t, m, v, s
-                                ),
-                                inputs=[tts_model, voice, speed],
-                                outputs=[now_playing, *error_outputs],
-                            )
-                    if result.suggested_replies:
-                        gr.Markdown("**Suggested replies** (click to use)")
-                        for suggestion in result.suggested_replies:
-                            with gr.Row(elem_classes=["suggestion-row"], equal_height=True):
-                                btn = gr.Button(
-                                    suggestion.thai,
-                                    size="sm",
-                                    scale=0,
-                                    min_width=120,
-                                    elem_classes=["thai-button"],
-                                )
-                                gr.HTML(render_suggestion_html(suggestion, rom, en))
-                                gr.Button(
-                                    "🔊", size="sm", scale=0, min_width=50
-                                ).click(
-                                    lambda m, v, s, t=suggestion.thai: play(t, m, v, s),
-                                    inputs=[tts_model, voice, speed],
-                                    outputs=[now_playing, *error_outputs],
-                                )
-                            btn.click(
-                                lambda t=suggestion.thai: t, outputs=[text], queue=False
-                            )
-                    if result.keywords:
-                        gr.Markdown("**Keywords**")
-                        for keyword in result.keywords:
-                            with gr.Row(elem_classes=["keyword-row"], equal_height=True):
-                                gr.HTML(render_keyword_html(keyword, rom, en))
-                                keyword_buttons(keyword, conv_type_name(session))
 
     # -- events --
-
-    close_error_btn.click(
-        lambda: (gr.update(visible=False), gr.update(value="")),
-        outputs=error_outputs,
-        queue=False,
-    )
 
     pref_components = [
         provider, model, asr_method, conv_type, partner, level,
@@ -879,7 +913,7 @@ def build_practice_tab(
             chosen,
             gr.update(choices=choices, value=default),
             *mic_updates(enabled, reason),
-            *show_error(error),
+            *error_updates(error),
         )
 
     provider.input(
@@ -920,7 +954,7 @@ def build_practice_tab(
             audio, tts_error = speak_and_play(
                 out.state.last_turn.reply_thai, tts_model_name, voice_value, speed_value
             )
-        return out.state, out.chat, out.text, ver + 1, *show_error(
+        return out.state, out.chat, out.text, ver + 1, *error_updates(
             out.error or tts_error
         ), audio
 
@@ -940,7 +974,7 @@ def build_practice_tab(
             audio, tts_error = speak_and_play(
                 out.state.last_turn.reply_thai, tts_model_name, voice_value, speed_value
             )
-        return out.state, out.chat, out.text, ver + 1, *show_error(
+        return out.state, out.chat, out.text, ver + 1, *error_updates(
             out.error or tts_error
         ), audio
 
@@ -964,7 +998,7 @@ def build_practice_tab(
             )
         # Clear the recording once it was sent; keep it on failure so it can be resent.
         mic_value = None if out.ok else gr.update()
-        return out.state, out.chat, out.text, ver + 1, *show_error(
+        return out.state, out.chat, out.text, ver + 1, *error_updates(
             out.error or tts_error
         ), audio, mic_value
 
@@ -1005,9 +1039,9 @@ def build_practice_tab(
         """Click an AI message in the chat to hear that turn again."""
         text_to_play = turn_reply_text(session.turns if session else [], evt.index)
         if not text_to_play:
-            return gr.update(), *show_error("")
+            return gr.update(), *error_updates("")
         audio, error = speak_and_play(text_to_play, model, voice_value, speed_value)
-        return audio, *show_error(error)
+        return audio, *error_updates(error)
 
     chatbot.select(
         on_chat_select,
@@ -1019,9 +1053,9 @@ def build_practice_tab(
         """The ▶ button on a message (the restyled feedback button)."""
         text_to_play = turn_reply_text(session.turns if session else [], evt.index)
         if not text_to_play:
-            return gr.update(), *show_error("")
+            return gr.update(), *error_updates("")
         audio, error = speak_and_play(text_to_play, model, voice_value, speed_value)
-        return audio, *show_error(error)
+        return audio, *error_updates(error)
 
     chatbot.like(
         on_play_message,
@@ -1081,5 +1115,5 @@ def build_practice_tab(
         show_rom=show_rom, show_en=show_en, tts_model=tts_model, tts_note=tts_note,
         voice=voice, speed=speed, autoplay=autoplay, now_playing=now_playing,
         asr_method=asr_method, mic=mic, error_outputs=error_outputs,
-        keyword_buttons=keyword_buttons, page_load=page_load, handlers=handlers,
+        turn_panel=turn_panel, play=play, page_load=page_load, handlers=handlers,
     )

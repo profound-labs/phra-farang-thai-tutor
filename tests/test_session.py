@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from phra_farang_thai_tutor import prompts
+from phra_farang_thai_tutor import prompts, settings
 from phra_farang_thai_tutor.llm import LLMError
 from phra_farang_thai_tutor.models import Correction, Suggestion, TurnResult
 from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON
@@ -17,6 +17,7 @@ from phra_farang_thai_tutor.session import (
     NO_TRANSCRIPT,
     SessionState,
     conversation_title,
+    load_conversation_state,
     make_turn,
     send_audio,
     send_text,
@@ -65,6 +66,9 @@ def conv_type(storage):
         ]
     )
     return storage.list_conversation_types()[0]
+
+
+KEYS = {"gemini": "fake-key", "typhoon": "fake-key"}
 
 
 def _start(storage, conv_type, llm, provider="gemini", model="gemini-2.5-flash"):
@@ -168,6 +172,7 @@ class TestStartConversation:
         with pytest.raises(LLMError) as exc_info:
             _start(storage, conv_type, FakeLLM(err))
         assert exc_info.value is err
+        assert storage.list_conversations() == []
 
 
 # --- send_text ------------------------------------------------------------------------
@@ -487,3 +492,72 @@ def test_gemini_audio_with_typhoon_provider_is_refused(storage, conv_type):
 def test_send_audio_needs_a_conversation(storage):
     with pytest.raises(ValueError):
         send_audio(SessionState(), storage, "/tmp/x.wav", ASR_GEMINI, "gemini", "m", KEYS)
+
+
+# --- load_conversation_state -----------------------------------------------------------
+
+
+def test_loaded_conversation_matches_the_live_one(storage, conv_type):
+    llm = FakeLLM(_result("นิมนต์ครับ"), _result("สาธุครับ"))
+    live = _start(storage, conv_type, llm)
+    send_text(live, storage, "เจริญพร", "gemini", "gemini-2.5-flash", KEYS, llm=llm)
+
+    loaded = load_conversation_state(storage, live.conversation_id)
+
+    assert loaded == live
+    assert [t["role"] for t in loaded.turns] == ["assistant", "user", "assistant"]
+    assert loaded.last_turn.reply_thai == "สาธุครับ"
+
+
+def test_loaded_conversation_can_be_continued(storage, conv_type):
+    live = _start(storage, conv_type, FakeLLM(_result("หนึ่ง")))
+    loaded = load_conversation_state(storage, live.conversation_id)
+    llm = FakeLLM(_result("สอง"))
+
+    send_text(loaded, storage, "เจริญพร", "typhoon", "m", KEYS, llm=llm)
+
+    assert [m.text for m in llm.calls[0]["history"]] == ["หนึ่ง"]
+    assert len(storage.list_messages(live.conversation_id)) == 3
+
+
+def test_load_spoken_and_unanswered_messages(storage, conv_type):
+    live = _start(storage, conv_type, FakeLLM(_result("หนึ่ง")))
+    cid = live.conversation_id
+    storage.add_message(cid, "user")  # an unfinished recording
+    storage.add_message(cid, "user", transcript="สวัสดี")
+
+    loaded = load_conversation_state(storage, cid)
+
+    assert [t["text"] for t in loaded.turns] == ["หนึ่ง", "สวัสดี"]
+    assert loaded.turns[-1]["transcript"] == "สวัสดี"
+    assert loaded.history[-1].text == "สวัสดี"
+    assert loaded.last_turn.reply_thai == "หนึ่ง"
+
+
+def test_load_unreadable_reply_becomes_an_error_turn(storage, conv_type):
+    cid = storage.create_conversation("t", conv_type["id"], "lay_supporter", "beginner", "g", "m")
+    storage.add_message(cid, "assistant", content_json="{broken")
+
+    loaded = load_conversation_state(storage, cid)
+
+    assert loaded.turns[0]["raw_text"] == "{broken"
+    assert loaded.turns[0]["error"]
+    assert loaded.history == []
+    assert loaded.last_turn is None
+
+
+def test_load_falls_back_for_a_deleted_type_and_unknown_settings(storage, conv_type):
+    type_id = storage.create_conversation_type("Mine", "", "scene")
+    cid = storage.create_conversation("t", type_id, "gone", "gone", "g", "m")
+    storage.delete_conversation_type(type_id)
+
+    loaded = load_conversation_state(storage, cid)
+
+    assert loaded.conv_type["name"] == "Free conversation"
+    assert loaded.partner == settings.DEFAULT_PARTNER
+    assert loaded.level == settings.DEFAULT_LEVEL
+
+
+def test_load_missing_conversation(storage):
+    with pytest.raises(KeyError):
+        load_conversation_state(storage, 99)

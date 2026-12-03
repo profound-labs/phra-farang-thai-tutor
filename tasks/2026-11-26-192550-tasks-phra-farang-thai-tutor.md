@@ -28,10 +28,10 @@ Package (`src/phra_farang_thai_tutor/`):
 - `src/phra_farang_thai_tutor/session.py` - Conversation state, `start_conversation`, `send_text`, `load_conversation_state`. Re-sending the text of a failed request retries the stored user message instead of storing it again. The logic the Practice tab and History tab share, kept out of the UI so it can be tested.
 - `src/phra_farang_thai_tutor/ui/__init__.py` - `build_ui(config, storage, tts)`, which puts the tabs together; the top bar (the ☰ Settings toggle, then the status line); a `<head>` script that renames the chat's "Like" button to "Play this reply"; `launch_kwargs`, which passes `css`/`head` to `launch()` on Gradio 6 (they go to `Blocks()` on Gradio 5).
 - `src/phra_farang_thai_tutor/ui/render.py` - `render_turn_html`, `render_chat`, `render_suggestion_html`, `render_keyword_html` (HTML escaping, toggles).
-- `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab. `PracticeHandlers` holds the logic (provider selection, new conversation, send) without Gradio components; `build_practice_tab` lays out the tab and returns a `PracticeTab` with the components other tabs need. A provider without a key is labelled "(no API key)" and selecting it is reverted with a warning (Gradio dropdowns can't disable a single choice). Errors go to an error panel under the chat that stays until closed and has a copy button, and are logged to the console. Defaults: `settings.DEFAULT_CONVERSATION_TYPE` (paying respects) and `DEFAULT_PARTNER` (senior monk). The settings are restored from `preferences` at build time and on page load (`PracticeTab.page_load`), validated against what is available now, and saved on every change; `tts_model` uses `.input`, so a restored voice is not reset. Keyword rows have Save and, for a word already in the bank whose keyword would fill empty fields, Update existing (`keyword_buttons`, exposed on `PracticeTab` for the History tab).
+- `src/phra_farang_thai_tutor/ui/practice.py` - The Practice tab. `PracticeHandlers` holds the logic (provider selection, new conversation, send) without Gradio components; `build_practice_tab` lays out the tab and returns a `PracticeTab` with the components other tabs need. A provider without a key is labelled "(no API key)" and selecting it is reverted with a warning (Gradio dropdowns can't disable a single choice). Errors go to an error panel under the chat that stays until closed and has a copy button, and are logged to the console. Defaults: `settings.DEFAULT_CONVERSATION_TYPE` (paying respects) and `DEFAULT_PARTNER` (senior monk). The settings are restored from `preferences` at build time and on page load (`PracticeTab.page_load`), validated against what is available now, and saved on every change; `tts_model` uses `.input`, so a restored voice is not reset. Keyword rows have Save and, for a word already in the bank whose keyword would fill empty fields, Update existing The History tab reuses `turn_panel` and `play` (exposed on `PracticeTab`), `chat_component` and `build_error_panel`.
 - `src/phra_farang_thai_tutor/ui/vocabulary.py` - The Vocabulary tab: `VocabularyHandlers` (table, filters, form, save, delete, play) and `build_vocabulary_tab`, which uses the Practice tab's TTS model and voice; the table refreshes when the tab is opened. The Export section (all entries or the current filter) writes to `exports/` and offers a download.
-- `src/phra_farang_thai_tutor/ui/history.py` - The History tab.
-- `src/phra_farang_thai_tutor/ui/conversation_types.py` - The custom conversation types tab.
+- `src/phra_farang_thai_tutor/ui/history.py` - The History tab: `HistoryHandlers` (list, open, rename, delete) and `build_history_tab`: the conversation table (rows identified by their id column), a read-only chat, a reply selector with play buttons, suggestions and keyword Save buttons (the Practice tab's `turn_panel`), and Continue, which loads the conversation into the Practice tab. A request that fails outright in `start_conversation` leaves no empty conversation; `load_conversation_state` replaces a deleted type with `settings.FALLBACK_CONVERSATION_TYPE`; the Practice tab refuses to send into a deleted conversation.
+- `src/phra_farang_thai_tutor/ui/conversation_types.py` - The Conversation types tab: `ConversationTypeHandlers` and `build_conversation_types_tab` (list with built-ins marked 🔒, form, New/Save/Copy/Delete, placeholder help); changes refresh the Practice tab's type dropdown.
 - `src/phra_farang_thai_tutor/ui/styles.css` - The Thai font, correction box and keyword rows.
 - `src/phra_farang_thai_tutor/data/conversation_types.toml` - The 5 built-in conversation types (name, description, scenario prompt).
 - `src/phra_farang_thai_tutor/data/prompts/base_rules.md` - The user's role, the monastic register, Vinaya suitability.
@@ -44,7 +44,7 @@ Other:
 
 - `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
-- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_practice.py`, `tests/test_vocabulary_ui.py`, `tests/test_export.py` - Unit tests, one file per module.
+- `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_practice.py`, `tests/test_vocabulary_ui.py`, `tests/test_history_ui.py`, `tests/test_conversation_types_ui.py`, `tests/test_export.py` - Unit tests, one file per module.
 - `tests/test_prompts.py` - Every built-in type × partner × level renders; placeholders, stray braces, section order, the Typhoon suffix, NFC data files, the output-format example is valid JSON with every key.
 - `tests/test_resources.py` - Every packaged data file loads.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
@@ -408,11 +408,11 @@ Update the file after completing each sub-task, not just after completing an ent
   - help text about the `{partner}`/`{level}`/`{user_role}` placeholders, and that the base rules, transliteration and output format are added automatically
   - after any change, refresh the Practice tab's type dropdown
 
-- [ ] 10.1 Write `load_conversation_state`, with a test (round trip through `start_conversation` + `send_text` + load).
-- [ ] 10.2 Build `ui/history.py`: the list, the view, Rename, Delete.
-- [ ] 10.3 Write Continue (state → Practice, tab switch).
-- [ ] 10.4 Add saving keywords from past turns in the History view.
-- [ ] 10.5 Build `ui/conversation_types.py`, with the dropdown refresh.
+- [x] 10.1 Write `load_conversation_state`, with a test (round trip through `start_conversation` + `send_text` + load).
+- [x] 10.2 Build `ui/history.py`: the list, the view, Rename, Delete.
+- [x] 10.3 Write Continue (state → Practice, tab switch).
+- [x] 10.4 Add saving keywords from past turns in the History view.
+- [x] 10.5 Build `ui/conversation_types.py`, with the dropdown refresh.
 - [ ] 10.6 Manual check: create "Talking with a kuti builder about repairs" using `{partner}`, start a conversation with it, then reopen it from History and continue it.
 
 ### 11.0 End-to-end check and documentation

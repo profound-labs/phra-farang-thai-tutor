@@ -110,7 +110,7 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                     elem_classes=["settings-toggle"],
                 ).click(None, js=TOGGLE_SETTINGS_JS, queue=False)
             gr.HTML(status_html(config), elem_id="status-bar")
-        with gr.Tabs():
+        with gr.Tabs() as tabs:
             with gr.Tab("Practice", id="practice"):
                 if storage is None:
                     gr.Markdown("Conversation practice needs the database.")
@@ -133,10 +133,29 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                     demo.vocabulary = vocabulary  # type: ignore[attr-defined]
                     # Keywords saved on the Practice tab show up when the tab is opened.
                     vocab_tab.select(**vocabulary.refresh)
-            with gr.Tab("History", id="history"):
-                gr.Markdown("Past conversations will appear here.")
-            with gr.Tab("Conversation types", id="conversation_types"):
-                gr.Markdown("Custom conversation types will appear here.")
+            with gr.Tab("History", id="history") as history_tab:
+                practice = getattr(demo, "practice", None)
+                if practice is None:
+                    gr.Markdown("The conversation history needs the database.")
+                else:
+                    from phra_farang_thai_tutor.ui.history import build_history_tab
+
+                    history = build_history_tab(storage, practice, tabs)
+                    demo.history_tab = history  # type: ignore[attr-defined]
+                    # Conversations held since the page loaded show up when it is opened.
+                    history_tab.select(**history.refresh)
+            with gr.Tab("Conversation types", id="conversation_types") as types_tab:
+                practice = getattr(demo, "practice", None)
+                if practice is None:
+                    gr.Markdown("Custom conversation types need the database.")
+                else:
+                    from phra_farang_thai_tutor.ui.conversation_types import (
+                        build_conversation_types_tab,
+                    )
+
+                    types = build_conversation_types_tab(storage, practice)
+                    demo.conversation_types = types  # type: ignore[attr-defined]
+                    types_tab.select(**types.refresh)
     demo._phra_launch_kwargs = launch_extra  # type: ignore[attr-defined]
     return demo
 
