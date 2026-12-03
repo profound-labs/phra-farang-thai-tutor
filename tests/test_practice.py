@@ -222,7 +222,7 @@ def test_send_empty_text_does_nothing(tmp_data_dir, seeded):
 
 
 def test_send_uses_the_currently_selected_provider(tmp_data_dir, seeded):
-    llm = FakeLLM(_result(), _result())
+    llm = FakeLLM(_result(), _result("ยินดี"))
     h = _handlers(tmp_data_dir, seeded, llm)
     state = _new(h, seeded).state
     h.send("สวัสดี", state, "typhoon", "typhoon-v2.5-30b-a3b-instruct")

@@ -15,6 +15,7 @@ from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON
 from phra_farang_thai_tutor.session import (
     AUDIO_INSTRUCTION,
     NO_TRANSCRIPT,
+    REPEAT_HINT,
     SessionState,
     add_word,
     conversation_title,
@@ -220,8 +221,11 @@ class TestSendText:
 
         call = llm.calls[1]
         assert call["user_text"] == "สวัสดี"
-        assert [m.role for m in call["history"]] == ["assistant"]
-        assert call["history"][0].text == "opening"
+        # The unstored opening instruction is put back before the opening.
+        assert [(m.role, m.text) for m in call["history"]] == [
+            ("user", prompts.OPENING_INSTRUCTION), ("assistant", "opening"),
+        ]
+        assert [m.role for m in state.history] == ["assistant", "user", "assistant"]
 
     def test_user_message_is_stored_even_when_the_llm_raises(self, storage, conv_type):
         err = LLMError(kind="rate_limit", user_message="Too many requests.")
@@ -262,7 +266,7 @@ class TestSendText:
         assert [m["role"] for m in messages] == ["assistant", "user"]
 
     def test_switching_provider_mid_conversation(self, storage, conv_type):
-        llm = FakeLLM(_result(), _result())
+        llm = FakeLLM(_result(), _result("ยินดี"))
         state = _start(storage, conv_type, llm, provider="gemini", model="gemini-2.5-flash")
 
         state = send_text(
@@ -297,7 +301,7 @@ class TestSendText:
             suggested_replies=[Suggestion(thai="เจริญพร", romanisation="jàroen phaun", english="Greetings")],
             keywords=[],
         )
-        llm = FakeLLM(_result(), result)
+        llm = FakeLLM(_result("สวัสดี"), result)
         state = _start(storage, conv_type, llm)
         state = send_text(state, storage, "ครับ", "gemini", "m", {"gemini": "k"}, llm=llm)
 
@@ -439,7 +443,7 @@ def test_gemini_audio_sends_recording_and_stores_returned_transcript(storage, co
     call = llm.calls[-1]
     assert call["audio_path"] == "/tmp/rec.wav"
     assert call["user_text"] == AUDIO_INSTRUCTION
-    assert call["history"] == state.history[:1]
+    assert [m.text for m in call["history"]] == [prompts.OPENING_INSTRUCTION, "สวัสดี"]
 
     user_turn = state.turns[1]
     assert user_turn["transcript"] == user_turn["text"] == "ผมสบายดี"
@@ -517,7 +521,7 @@ def test_loaded_conversation_can_be_continued(storage, conv_type):
 
     send_text(loaded, storage, "เจริญพร", "typhoon", "m", KEYS, llm=llm)
 
-    assert [m.text for m in llm.calls[0]["history"]] == ["หนึ่ง"]
+    assert [m.text for m in llm.calls[0]["history"]] == [prompts.OPENING_INSTRUCTION, "หนึ่ง"]
     assert len(storage.list_messages(live.conversation_id)) == 3
 
 
@@ -601,3 +605,41 @@ def test_add_word_without_keyword_in_reply_raises(storage, conv_type):
 def test_add_word_needs_a_reply(storage):
     with pytest.raises(ValueError):
         add_word(SessionState(), storage, "กราบ", "gemini", "m", KEYS, llm=FakeLLM())
+
+
+# --- repeated replies ---------------------------------------------------------------------
+
+
+def test_a_reply_that_repeats_the_previous_one_is_asked_again(storage, conv_type):
+    llm = FakeLLM(_result("ท่านเข้ามาได้"), _result(" ท่านเข้ามาได้ "), _result("ดีแล้ว"))
+    state = _start(storage, conv_type, llm, provider="typhoon", model="m")
+
+    state = send_text(state, storage, "กระผมมากราบครับ", "typhoon", "m", KEYS, llm=llm)
+
+    assert len(llm.calls) == 3
+    assert llm.calls[2]["user_text"] == f"กระผมมากราบครับ\n\n{REPEAT_HINT}"
+    assert llm.calls[2]["history"] == llm.calls[1]["history"]
+    assert [m.text for m in state.history] == ["ท่านเข้ามาได้", "กระผมมากราบครับ", "ดีแล้ว"]
+    rows = _messages(storage, state)
+    assert [json.loads(r["content_json"])["reply_thai"] for r in rows if r["role"] == "assistant"] == [
+        "ท่านเข้ามาได้", "ดีแล้ว",
+    ]
+
+
+def test_a_repeat_is_kept_when_asking_again_fails(storage, conv_type):
+    err = LLMError(kind="rate_limit", user_message="Too many requests.")
+    llm = FakeLLM(_result("ท่านเข้ามาได้"), _result("ท่านเข้ามาได้"), err)
+    state = _start(storage, conv_type, llm, provider="typhoon", model="m")
+
+    state = send_text(state, storage, "ครับ", "typhoon", "m", KEYS, llm=llm)
+
+    assert len(llm.calls) == 3
+    assert state.turns[-1]["result"].reply_thai == "ท่านเข้ามาได้"
+    assert len(_messages(storage, state)) == 3
+
+
+def test_a_new_reply_is_not_asked_again(storage, conv_type):
+    llm = FakeLLM(_result("ท่านเข้ามาได้"), _result("ดีแล้ว"))
+    state = _start(storage, conv_type, llm)
+    send_text(state, storage, "ครับ", "gemini", "m", KEYS, llm=llm)
+    assert len(llm.calls) == 2

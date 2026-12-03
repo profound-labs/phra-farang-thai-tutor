@@ -11,14 +11,14 @@ is and which limits apply to it.
 
 | Section | Source | Characters | Tokens (Typhoon 2.5) |
 |---|---|---|---|
-| Role, monastic register, Vinaya | `prompts/base_rules.md` | 4,430 | 1,286 |
+| Role, monastic register, Vinaya | `prompts/base_rules.md` | 5,060 | ~1,460 |
 | The character the AI plays | `prompts/partners.toml` | 540–680 | – |
 | The learner's level | `prompts/levels.toml` | 280–390 | – |
 | The scenario | `conversation_types.toml`, or a custom type | 510–1,080 | – |
 | Romanisation scheme | `prompts/transliteration_rules.md` | 3,139 | 1,305 |
 | Reply format (JSON schema and one example) | `prompts/output_format.md` | 3,969 | 1,220 |
 | Typhoon only: "Reply with JSON only, no other text." | `prompts.TYPHOON_SUFFIX` | 36 | – |
-| **Whole prompt, built-in types** | | **13,300–13,900** | **4,280–4,460** |
+| **Whole prompt, built-in types** | | **13,900–14,500** | **~4,480–4,660** |
 
 The token counts are the `usage.prompt_tokens` that the Typhoon API reported on
 2026-12-03. They average about 3.1 characters per token. The JSON example alone in the

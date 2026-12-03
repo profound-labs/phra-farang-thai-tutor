@@ -37,6 +37,11 @@ ADD_WORD_INSTRUCTION = (
 )
 # Stored when Gemini returned no transcript, so the spoken turn is never blank.
 NO_TRANSCRIPT = "(no transcript)"
+# Added to the user's message when the reply repeated the previous one word for word.
+REPEAT_HINT = (
+    "(Your reply repeated your previous reply word for word. Do not repeat it: reply to my "
+    "message, or to what I most likely meant, and move the conversation on.)"
+)
 
 
 @dataclass
@@ -113,6 +118,23 @@ def conversation_title(
     partner_label = _label(prompts.partner_choices(), partner)
     stamp = (when or datetime.now()).strftime("%Y-%m-%d %H:%M")
     return TITLE_SEPARATOR.join((name, partner_label, stamp))
+
+
+def _llm_history(history: list[ChatMessage]) -> list[ChatMessage]:
+    """The history as the LLM is sent it.
+
+    The opening reply was generated from `OPENING_INSTRUCTION`, which is not stored. Put it
+    back before the opening, so the history begins with a user turn and the model knows
+    the opening was its answer to that instruction. Without it, a small model may take the
+    opening as the start of the scene and repeat it.
+    """
+    if history and history[0].role == "assistant":
+        return [ChatMessage(role="user", text=prompts.OPENING_INSTRUCTION), *history]
+    return list(history)
+
+
+def _same_reply(a: str, b: str) -> bool:
+    return bool(a.strip()) and " ".join(a.split()) == " ".join(b.split())
 
 
 def _system_prompt(state: SessionState, provider: str) -> str:
@@ -310,22 +332,31 @@ def _reply(
     # The provider can change mid-conversation; keep the conversation row in step.
     storage.update_conversation(state.conversation_id, provider=provider, model=model)
 
+    request: dict[str, Any] = {
+        "provider_name": provider,
+        "model": model,
+        "system_prompt": _system_prompt(state, provider),
+        "history": _llm_history(history),
+        "audio_path": audio_path,
+        "keys": keys,
+    }
     try:
-        result = llm(
-            provider_name=provider,
-            model=model,
-            system_prompt=_system_prompt(state, provider),
-            history=history,
-            user_text=user_text,
-            audio_path=audio_path,
-            keys=keys,
-        )
+        result = llm(**request, user_text=user_text)
     except LLMError as err:
         if err.kind != "bad_response":
             raise
         state.turns.append(_error_turn(err))
         state.last_turn = None
         return state
+
+    previous = next((m.text for m in reversed(history) if m.role == "assistant"), "")
+    if _same_reply(result.reply_thai, previous):
+        # The model repeated itself instead of answering: ask once more. If that request
+        # fails, the repeated reply is kept rather than losing the turn.
+        try:
+            result = llm(**request, user_text=f"{user_text or ''}\n\n{REPEAT_HINT}".strip())
+        except LLMError:
+            pass
 
     _store_reply(state, storage, result, provider, model)
     return state
@@ -474,7 +505,7 @@ def add_word(
         provider_name=provider,
         model=model,
         system_prompt=_system_prompt(state, provider),
-        history=list(state.history),
+        history=_llm_history(state.history),
         user_text=ADD_WORD_INSTRUCTION.format(word=word),
         keys=keys,
     )
