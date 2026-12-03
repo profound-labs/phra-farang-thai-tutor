@@ -54,7 +54,7 @@ P2. Code must be split into modules by concern: settings, config/environment, st
 P3. Prompt texts and the built-in conversation types must be data files inside the package (Markdown/TOML under `phra_farang_thai_tutor/data/`). They are loaded with `importlib.resources`, so they are installed with the package and can be edited without touching code.
 P4. Launching:
 - **Locally:** a console script `phra-farang-thai-tutor` and `python -m phra_farang_thai_tutor` must both start the app.
-- **On Colab:** a launcher notebook `notebooks/colab.ipynb` must do the following in two cells:
+- **On Colab:** a launcher notebook `notebooks/phra-farang-thai-tutor.ipynb` must do the following in two cells:
   1. `!pip install -q git+https://github.com/profound-labs/phra-farang-thai-tutor@main`
   2. `from phra_farang_thai_tutor.app import main; main()`
 
@@ -71,7 +71,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
    - on Colab, from `google.colab.userdata.get("GEMINI_API_KEY")`, falling back to the environment variable.
 3a. The app must read `OPENTYPHOON_API_KEY` (the name the Typhoon docs use) the same way: env var locally, Colab secrets on Colab. It may also accept `TYPHOON_API_KEY` as an alias. Keys are created at https://playground.opentyphoon.ai/api-key.
 4. The app must read an optional `HF_TOKEN` the same way: env var locally, Colab secrets on Colab. If found, it must be set in `os.environ["HF_TOKEN"]` before any model is downloaded, so Hugging Face Hub requests are authenticated. If it is missing, the app must still work.
-5. The app needs only one of the two LLM keys. If neither key is found, the app must still launch, and the UI must explain how to set a key, locally and on Colab. A provider with no key must be shown as unavailable (e.g. greyed out, or marked "(no API key)") in the provider dropdown. The default provider is the first one that has a key, with Gemini first.
+5. The app needs only one of the two LLM keys. If neither key is found, the app must still launch, and the UI must explain how to set a key, locally and on Colab. A provider with no key must be shown as unavailable (e.g. greyed out, or marked "(no API key)") in the provider dropdown. The default provider is the first one that has a key, with Typhoon first.
 6. Dependencies are installed by `pip` from `pyproject.toml`, both locally and in the Colab launcher notebook. The app does not install packages itself.
 7. On Colab the Gradio app must launch with a public share link (`share=True`), or inline if that works with the microphone. Locally it must launch on `127.0.0.1`. The port and share flag should be constants in `settings.py`.
 8. All user-tunable settings must be constants in one settings module (`settings.py`): the model list for each provider, default TTS model and voice, data directory, Drive folder name, and default level.
@@ -155,7 +155,7 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
     - **Gemini audio:** send the audio to the Gemini chat model in the same request. Gemini returns `user_transcript` together with its reply, so only one request is made.
     - **Typhoon ASR:** first transcribe the audio with Typhoon's ASR API (model `typhoon-asr-realtime`, OpenAI-compatible: `client.audio.transcriptions.create(file=…, model="typhoon-asr-realtime")`, accepts WAV, MP3, FLAC, OGG and Opus). Then send the transcript to the chat model as ordinary text.
 
-    Typhoon's chat models do not accept audio, so when the provider is Typhoon, speech must go through Typhoon ASR. When the provider is Gemini, the user can choose either method; the default is Gemini audio. If the chosen method's key is missing, the microphone must be disabled and the UI must say why.
+    Typhoon's chat models do not accept audio, so when the provider is Typhoon, speech must go through Typhoon ASR. When the provider is Gemini, the user can choose either method; the default is Typhoon ASR, or Gemini audio if only the Gemini key is set. If the chosen method's key is missing, the microphone must be disabled and the UI must say why.
 34. The transcript must be shown in the chat as the user's message, marked as spoken (e.g. 🎤). Corrections must refer to the transcript.
 35. Recorded user audio does not need to be kept after the transcript is received, unless that is easy (out of scope, §5).
 
@@ -188,10 +188,10 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 
 ### 4.9 Text-to-speech
 
-44. TTS must use **PyThaiTTS** (`from pythaitts import TTS`). The default model is `fastthaig2p` with voice `thai_som`.
+44. TTS must use **PyThaiTTS** (`from pythaitts import TTS`). The default model is `makham` with voice `newvoice_male`.
 45. The UI must have a **TTS model** dropdown and a **voice** dropdown. The voice list depends on the selected model. It is hard-coded from the PyThaiTTS README:
-    - `fastthaig2p`: `thai_som` (default)
-    - `makham`: `newvoice_female`, `newvoice_male`
+    - `fastthaig2p`: `thai_som`
+    - `makham`: `newvoice_female`, `newvoice_male` (default)
     - `makham_paradee`: a single voice
     - `vachana`: `th_f_1`, `th_m_1`, `th_f_2`, `th_m_2`
     - `khanomtan`: `Linda`
@@ -299,9 +299,13 @@ P6. The repo must have a pytest test suite under `tests/` that runs without netw
 ## 9. Open Questions
 
 1. **Speech recognition:** which is more accurate for a foreign learner's accented Thai, Gemini audio or Typhoon ASR? The answer should set the default for the Gemini provider.
+    - *Status:* not yet compared with a learner's speech. Typhoon ASR is the default for now.
 1a. **Typhoon structured output:** is a JSON-only prompt with lenient parsing reliable enough, or should Typhoon use tool calling to return the reply? Decide after testing both on `typhoon-v2.5-30b-a3b-instruct`.
+    - *Status:* the JSON-only prompt with lenient parsing is implemented. The parse rate over a 20-turn run has not been measured.
 1b. **Typhoon token budget:** does the 8192-token limit really include the prompt for the 128K-context model? If it does, how many history turns should be kept, and should the transliteration section be shortened for Typhoon?
+    - *Status:* whether the limit includes the prompt is not yet confirmed. The built-in types' system prompts are about 12,900–13,800 characters, nearly all of `TYPHOON_PROMPT_BUDGET_CHARS = 14000`, so the history sent to Typhoon is held to its minimum of about 2,000 characters (the latest few turns).
 1c. **Romanisation quality:** Typhoon is stronger in Thai, but it may follow the Jayasaro scheme and its tone marks less reliably than Gemini. Should one provider be preferred for romanisation?
+    - *Status:* not yet spot-checked.
 2. **Tone-mark details:** should the tone mark go on the first vowel letter of a diphthong (e.g. `kháo` vs `khaó`)? Are any example words with the final tone marks wanted in `transliteration_rules.md`?
 3. **Example-sentence audio:** should each Anki note also include audio of the example sentence? That doubles the TTS work at export time.
 4. **Default Thai voice per partner:** should the partner choose the voice automatically, e.g. a male voice for monks and a selectable one for lay supporters, or should it stay a manual setting?

@@ -42,13 +42,15 @@ Package (`src/phra_farang_thai_tutor/`):
 
 Other:
 
-- `notebooks/colab.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
+- `notebooks/phra-farang-thai-tutor.ipynb` - The two-cell Colab launcher (pip install from GitHub, then `main()`).
 - `tests/conftest.py` - Fixtures: `clean_env` (also runs in an empty cwd), a temporary data dir, a fresh `Storage` (`storage`), fake Gemini, OpenAI and TTS clients, and an env-var cleaner.
 - `tests/test_config.py`, `tests/test_storage.py`, `tests/test_resources.py`, `tests/test_prompts.py`, `tests/test_llm_parsing.py`, `tests/test_llm_base.py`, `tests/test_llm_gemini.py`, `tests/test_llm_typhoon.py`, `tests/test_speech.py`, `tests/test_tts.py`, `tests/test_vocab.py`, `tests/test_session.py`, `tests/test_render.py`, `tests/test_practice.py`, `tests/test_vocabulary_ui.py`, `tests/test_history_ui.py`, `tests/test_conversation_types_ui.py`, `tests/test_export.py` - Unit tests, one file per module.
 - `tests/test_prompts.py` - Every built-in type × partner × level renders; placeholders, stray braces, section order, the Typhoon suffix, NFC data files, the output-format example is valid JSON with every key.
 - `tests/test_resources.py` - Every packaged data file loads.
 - `resources/transliteration.md` - Ajahn Jayasaro's full scheme. The source for `transliteration_rules.md`; not shipped in the package.
-- `README.md` - Setup and usage locally and on Colab, the Open-in-Colab badge, credits.
+- `README.md` - Setup and usage locally and on Colab, the Open-in-Colab badge, the tabs, data storage, Anki export and import, development, credits.
+- `tasks/2026-11-26-192550-prd---phra-farang-thai-tutor.md` - The PRD; requirements updated to the current defaults, with status notes on the open questions.
+- `LICENSE` - The MIT License.
 - `.gitignore` - `.venv/`, `.env`, `__pycache__/`, `dist/`, local data and exports.
 
 ### Notes
@@ -424,7 +426,7 @@ Update the file after completing each sub-task, not just after completing an ent
 - [ ] 11.3 Push to the public GitHub repo, fill in `profound-labs/phra-farang-thai-tutor` in `settings.GITHUB_REPO`, the notebook and the README badge. Open the notebook from the badge in a fresh Colab runtime: install, run with the secrets, allow Drive, have a conversation, save vocab, export. Check that no runtime restart was needed. Reset the runtime, run again, and check that vocab and history are still there.
 - [ ] 11.4 If the Colab install upgrades core packages and forces a restart, relax the version ranges in `pyproject.toml` until it doesn't. Otherwise, document the restart in the notebook.
 - [ ] 11.5 Write the open-question findings back into the PRD (speech-recognition accuracy, Typhoon JSON reliability and token budget, romanisation quality per provider), and adjust the defaults in `settings.py`.
-- [ ] 11.6 Finish `README.md`:
+- [x] 11.6 Finish `README.md`:
   - what the app is
   - local setup (`python -m venv`, `pip install -e .`, the env vars, `phra-farang-thai-tutor`)
   - Colab setup (the badge, the secrets with notebook access, Drive)

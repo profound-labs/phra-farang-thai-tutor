@@ -12,7 +12,9 @@ house blessing. The partner speaks to you as a monk, and expects you to speak as
 - Each reply is shown in Thai script, romanised Thai (Ajahn Jayasaro's scheme, with tone
   marks) and English, and is read aloud with a Thai voice.
 - Type your answer in Thai, English or romanised Thai, or speak it into the microphone.
-- Corrections, suggested replies and keywords come with every turn.
+- Replies come with corrections of your Thai, suggested replies and keywords.
+- Save keywords to a vocabulary bank and export it to Anki, with audio.
+- Past conversations are kept, and you can write your own conversation scenarios.
 
 The AI partner is **Google Gemini** or **Typhoon** (a Thai-specialised LLM). Both have a free
 tier, and you need an API key for at least one of them.
@@ -47,9 +49,10 @@ The easiest way to start. Your data is saved to your Google Drive.
 
 The second cell keeps running while you use the app. To stop the app, stop the cell.
 
-Your vocabulary and conversation history are saved in `MyDrive/PhraFarangThaiTutor/`, so they
-are still there next time. If Drive access is declined, the app still runs, but the status
-bar warns that nothing will be kept after the runtime is reset.
+Your vocabulary and conversation history are saved on your Google Drive (see
+[Where your data is stored](#4-where-your-data-is-stored)), so they are still there next time.
+If Drive access is declined, the app still runs, but the status bar warns that nothing will be
+kept after the runtime is reset.
 
 Next time, open the notebook again and run both cells. The secrets are remembered.
 
@@ -90,36 +93,104 @@ phra-farang-thai-tutor            # or: python -m phra_farang_thai_tutor
 
 Then open http://127.0.0.1:7860 in your browser. Stop the app with `Ctrl+C`.
 
-The app reads `.env` from the folder you start it in, and keeps its data there in
-`pftt-data/` (the database, audio and exports). To keep the data elsewhere, set
-`PHRA_FARANG_DATA_DIR` to a folder path, in the shell or in `.env`.
+The app reads `.env` from the folder you start it in, and keeps its data there too (see
+[Where your data is stored](#4-where-your-data-is-stored)).
+
+To update later, run `git pull` and then `pip install -e .` in the project folder.
 
 ## 3. Using the app
 
+### Practice
+
 1. In the **Practice** tab, choose the LLM provider, conversation type, partner and level.
-   A provider marked "(no API key)" can't be used until you add its key and restart.
+   Typhoon is selected first if you have its key. A provider marked "(no API key)" can't be
+   used until you add its key and restart.
 2. Click **New conversation**. The partner speaks first, and the reply is read aloud.
+   Changing the type, partner or level takes effect at the next new conversation.
 3. Answer by typing and clicking **Send**, or speak: click **Record**, speak Thai, then click
    **Send recording** (it stops the recording and sends it). Your browser asks for microphone
    permission the first time.
 4. The panel on the right shows the latest reply's corrections, suggested replies and
-   keywords. Click a suggested reply to copy it into the text box, and 🔊 to hear a phrase.
+   keywords. Click a suggested reply to copy it into the text box, 🔊 to hear a phrase, and
+   **Save** to add a keyword to your vocabulary. If the word is already there,
+   **Update existing** fills in the fields you had left empty.
 5. Click ▶ under any AI message (next to the copy icon) to hear it again.
 6. Use **Show romanisation** and **Show English** to practise reading Thai script alone, and
    **☰ Settings** to hide or show the settings column.
 
-**Speech recognition:** with Gemini you can choose *Gemini audio* (Gemini hears the recording
-directly) or *Typhoon ASR*. With Typhoon, speech always goes through Typhoon ASR, so it needs
-the Typhoon key.
+Your settings are remembered for the next time.
 
-**Voices:** the TTS model and voice can be changed in the settings column. The first time
-you use a model, it is downloaded, which can take a minute. The *vachana* voices are saved
-in a `voices/` folder in the folder you started the app from. *khanomtan* needs an extra,
-multi-GB install: `pip install -e ".[khanomtan]"`.
+**Speech recognition:** with Gemini you can choose *Typhoon ASR* (the default if you have a
+Typhoon key) or *Gemini audio* (Gemini hears the recording directly). With Typhoon, speech
+always goes through Typhoon ASR, so it needs the Typhoon key. Your recordings are not kept.
 
-**If something goes wrong:** errors appear in a red panel under the chat, with a copy button.
-On the free tiers, a "rate limit" error means you've sent too many requests for now: wait a
-minute, or switch to the other provider.
+**Voices:** the TTS model, voice and speed can be changed in the settings column. The first
+time you use a model, it is downloaded, which can take a minute. The *vachana* voices are
+saved in a `voices/` folder in the folder you started the app from. *khanomtan* needs an
+extra, multi-GB install: `pip install -e ".[khanomtan]"`.
+
+### Vocabulary
+
+The **Vocabulary** tab lists your saved words. Search in Thai, romanisation or English, or
+filter by tag or monastic terms. Click a row to edit it, add tags (comma-separated), hear it
+or delete it. **Add new** clears the form for a word of your own; click **Save** to keep it.
+
+### History
+
+The **History** tab lists past conversations. Click one to read it. You can hear its replies,
+save keywords from any of them, rename or delete it, or click **Continue** to carry on with
+it in the Practice tab.
+
+### Conversation types
+
+The **Conversation types** tab holds your own scenarios, such as talking with a builder about
+repairs to your kuti. Click **New** (or **Copy** a built-in one, marked 🔒), describe the
+scene, and click **Save**. You can write `{partner}`, `{level}` and `{user_role}` in the
+text; the monastic register, transliteration and reply format are added automatically.
+
+### If something goes wrong
+
+Errors appear in a red panel under the chat, with a copy button. On the free tiers, a "rate
+limit" error means you've sent too many requests for now: wait a minute, or switch to the
+other provider.
+
+## 4. Where your data is stored
+
+| Where you run it | Data folder |
+|---|---|
+| Your computer | `pftt-data/` in the folder you start the app from |
+| Colab, with Drive | `MyDrive/PhraFarangThaiTutor/` on your Google Drive |
+| Colab, without Drive | `/content/PhraFarangThaiTutor/`, **lost when the runtime is reset** |
+
+The folder holds the database (`phra_farang_thai_tutor.sqlite3`: vocabulary, conversations,
+your conversation types and settings), `audio/` and `exports/`. The status bar at the top of
+the app shows the database path. To back up your data, stop the app and copy the folder.
+
+On your own computer, you can keep the data elsewhere by setting `PHRA_FARANG_DATA_DIR` to a
+folder path, in the shell or in `.env`.
+
+## 5. Export to Anki
+
+At the bottom of the **Vocabulary** tab, under **Export**, choose **All entries** or
+**Current filter** (the search, tag and monastic filters above the table), then:
+
+- **Export .apkg (Anki, with audio)**, then download the file. Missing audio is made first,
+  with the voice chosen in the Practice tab, so this can take a while.
+- **Export CSV**, for a spreadsheet. It has no audio.
+
+A copy of each export stays in the `exports/` folder.
+
+To import the `.apkg` into [Anki](https://apps.ankiweb.net/):
+
+1. In Anki, choose **File → Import** and select the downloaded file.
+2. The words appear in the deck **Phra Farang Thai**. Each makes two cards: Thai → English
+   (with audio) and English → Thai.
+
+You can export and import again as your vocabulary grows: existing notes are updated, not
+duplicated. Words are matched by their Thai text, so if you change the Thai of a word, it is
+imported as a new note and you can delete the old one in Anki. Make lasting edits in this app,
+because a newer export can overwrite changes made in Anki. Deleting a word here does not
+delete it from Anki.
 
 ## Development
 
@@ -137,3 +208,8 @@ The tests run offline: they never call an API or download a TTS model.
   conversation partner.
 - The romanisation follows Ajahn Jayasaro's transliteration scheme:
   https://www.jayasaro.panyaprateep.org/transliteration
+
+## Licence
+
+The code is released under the [MIT License](LICENSE). The libraries, TTS voices, API
+services and the transliteration scheme credited above have their own terms.
