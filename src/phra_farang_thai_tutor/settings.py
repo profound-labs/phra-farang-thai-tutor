@@ -57,8 +57,8 @@ TTS_MODELS = {
 DEFAULT_TTS_MODEL = "makham"
 DEFAULT_VOICE = "newvoice_male"
 
-TTS_SPEED_MIN = 0.5
-TTS_SPEED_MAX = 1.5
+TTS_SPEED_MIN = 0.25
+TTS_SPEED_MAX = 1.0
 TTS_SPEED_DEFAULT = 1.0
 
 # --- Paths and storage -------------------------------------------------------

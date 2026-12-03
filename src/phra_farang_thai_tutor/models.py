@@ -31,6 +31,7 @@ class Correction(_NFCMixin):
     original: str = ""
     corrected_thai: str = ""
     corrected_romanisation: str = ""
+    corrected_english: str = ""
     explanation_english: str = ""
 
 

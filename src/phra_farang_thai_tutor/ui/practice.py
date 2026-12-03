@@ -16,8 +16,10 @@ import gradio as gr
 
 from phra_farang_thai_tutor import prompts, settings
 from phra_farang_thai_tutor.llm import LLMError, friendly_error, generate_turn
+from phra_farang_thai_tutor.models import Suggestion
 from phra_farang_thai_tutor.session import (
     SessionState,
+    add_word,
     has_unanswered_user_turn,
     send_audio,
     send_text,
@@ -34,12 +36,13 @@ from phra_farang_thai_tutor.tts import (
     dependency_message,
     voice_choices,
 )
+from phra_farang_thai_tutor.ui import speed_buttons_html
 from phra_farang_thai_tutor.ui.render import (
     render_chat,
     render_keyword_html,
     render_suggestion_html,
 )
-from phra_farang_thai_tutor.vocab import VocabService
+from phra_farang_thai_tutor.vocab import VocabService, correction_to_keyword
 
 if TYPE_CHECKING:
     from phra_farang_thai_tutor.config import Config
@@ -352,6 +355,33 @@ class PracticeHandlers:
             error=result.warning,
         )
 
+    def add_word(
+        self, word: str, state: SessionState | None, provider: str, model: str
+    ) -> tuple[str, str]:
+        """Add a word the user typed to the latest reply's keywords, described by the LLM.
+
+        Returns `(info, error)`; both are empty for an empty word. Never raises.
+        """
+        if not (word or "").strip():
+            return "", ""
+        current = state or SessionState()
+        problem = self.conversation_problem(current)
+        if problem:
+            return "", problem
+        if not self.has_key(provider):
+            return "", self.no_key_message(provider)
+        try:
+            keyword, added = add_word(
+                current, self.storage, word, provider, model, self.config.keys, llm=self.llm
+            )
+        except ValueError as e:
+            return "", str(e)
+        except LLMError as err:
+            return "", self._llm_error(err, provider)
+        if added:
+            return f"Added “{keyword.thai}” to the keywords.", ""
+        return f"“{keyword.thai}” is already in the keywords.", ""
+
     # -- provider and model --
 
     def has_key(self, provider: str) -> bool:
@@ -555,6 +585,7 @@ class PracticeTab:
     error_outputs: list[Any]
     turn_panel: Any  # a reply's details, for a `gr.render` block
     play: Any  # `(text, tts_model, voice, speed) -> (player, panel, box)` updates
+    generate_speed: Any  # `() -> Slider`: a Generate speed slider tied to `speed`
     page_load: dict[str, Any]  # `demo.load(**tab.page_load)` shows the saved settings
     handlers: PracticeHandlers
 
@@ -574,6 +605,24 @@ def chat_component(label: str, **kwargs: Any) -> Any:
         **_chatbot_kwargs(gr),
         **kwargs,
     )
+
+
+def speed_slider(value: float, label: str, **kwargs: Any) -> Any:
+    """A slider for the speed phrases are generated at (Speech / Generate speed)."""
+    return gr.Slider(
+        minimum=settings.TTS_SPEED_MIN,
+        maximum=settings.TTS_SPEED_MAX,
+        step=0.05,
+        value=value,
+        label=label,
+        **kwargs,
+    )
+
+
+def speed_buttons() -> Any:
+    """0.25× / 0.5× / 1× buttons for the audio players' playback speed (kept in the
+    browser, the same for every player)."""
+    return gr.HTML(speed_buttons_html())
 
 
 def error_updates(error: str) -> tuple[Any, Any]:
@@ -650,6 +699,10 @@ def build_practice_tab(
         path, error = handlers.speak(text, model, voice_value, speed_value)
         return (path if path else gr.update()), error
 
+    def generate_speed_slider(value: Any) -> Any:
+        """A copy of the Speech speed slider beside a player; see `wire_generate_speed`."""
+        return speed_slider(value, "Generate speed", elem_classes=["pftt-gen-speed"])
+
     def play(text: str, model: str, voice_value: str | None, speed_value: float):
         """A play-button handler: the player and the persistent message panel."""
         audio, error = speak_and_play(text, model, voice_value, speed_value)
@@ -720,14 +773,24 @@ def build_practice_tab(
                 gr.Button("🔊 Play reply", size="sm", scale=0, min_width=110),
                 result.reply_thai,
             )
-        if result.corrections:
+        corrections = [c for c in result.corrections if c.corrected_thai.strip()]
+        if corrections:
             gr.Markdown("**Corrections**")
-            for correction in result.corrections:
-                if correction.corrected_thai:
+            for correction in corrections:
+                with gr.Row(elem_classes=["suggestion-row"], equal_height=True):
                     play_on(
                         thai_button(f"🔊 {correction.corrected_thai}"),
                         correction.corrected_thai,
                     )
+                    gr.HTML(render_suggestion_html(
+                        Suggestion(
+                            thai=correction.corrected_thai,
+                            romanisation=correction.corrected_romanisation,
+                            english=correction.corrected_english,
+                        ),
+                        rom, en,
+                    ))
+                    keyword_buttons(correction_to_keyword(correction), type_name, errors)
         if result.suggested_replies:
             hint = " (click to use)" if text_box is not None else ""
             gr.Markdown(f"**Suggested replies**{hint}")
@@ -796,13 +859,7 @@ def build_practice_tab(
                 value=prefs0["voice"],
                 label="Voice",
             )
-            speed = gr.Slider(
-                minimum=settings.TTS_SPEED_MIN,
-                maximum=settings.TTS_SPEED_MAX,
-                step=0.1,
-                value=prefs0["speed"],
-                label="Speech speed",
-            )
+            speed = speed_slider(prefs0["speed"], "Speech speed")
             autoplay = gr.Checkbox(value=prefs0["autoplay"], label="Autoplay new replies")
             show_rom = gr.Checkbox(value=prefs0["show_rom"], label="Show romanisation")
             show_en = gr.Checkbox(value=prefs0["show_en"], label="Show English")
@@ -863,6 +920,8 @@ def build_practice_tab(
                 autoplay=True,
                 elem_classes=["now-playing"],
             )
+            practice_gen_speed = generate_speed_slider(prefs0["speed"])
+            speed_buttons()
 
             with gr.Column():
 
@@ -876,6 +935,19 @@ def build_practice_tab(
                             result, rom, en, conv_type_name(session), now_playing,
                             error_outputs, text,
                         )
+
+            # A word to add to the keywords above: the AI gives its Thai, romanisation,
+            # meaning and an example, then it can be saved like the others.
+            with gr.Row(equal_height=True, elem_classes=["add-word-row"]):
+                add_word_text = gr.Textbox(
+                    show_label=False,
+                    placeholder="Add a word to the keywords (Thai, English or romanised)…",
+                    lines=1,
+                    scale=4,
+                    min_width=160,
+                    elem_classes=["thai-input"],
+                )
+                add_word_btn = gr.Button("Add word", scale=1, min_width=90)
 
     # -- events --
 
@@ -1035,6 +1107,17 @@ def build_practice_tab(
         js=SEND_IF_DEFERRED_JS,
     )
 
+    def on_add_word(word, session, prov, mdl, ver):
+        info, error = handlers.add_word(word, session, prov, mdl)
+        if info:
+            gr.Info(info)
+        return session, ("" if info else gr.update()), ver + 1, *error_updates(error)
+
+    add_word_inputs = [add_word_text, state, provider, model, version]
+    add_word_outputs = [state, add_word_text, version, *error_outputs]
+    add_word_btn.click(on_add_word, inputs=add_word_inputs, outputs=add_word_outputs)
+    add_word_text.submit(on_add_word, inputs=add_word_inputs, outputs=add_word_outputs)
+
     def on_chat_select(session, model, voice_value, speed_value, evt: gr.SelectData):
         """Click an AI message in the chat to hear that turn again."""
         text_to_play = turn_reply_text(session.turns if session else [], evt.index)
@@ -1076,6 +1159,25 @@ def build_practice_tab(
         component.input(**save_prefs)
     speed.release(**save_prefs)
 
+    def wire_generate_speed(copy: Any) -> Any:
+        """Keep a Generate speed slider and the Speech speed slider in step.
+
+        Moving the copy sets the setting (and saves it); any change of the setting, also
+        from another copy or the page load, moves the copy. Only `.release` and `.change`
+        are used, so the update that follows does not loop back.
+        """
+        copy.release(lambda v: v, inputs=[copy], outputs=[speed], queue=False).then(
+            **save_prefs
+        )
+        speed.change(lambda v: v, inputs=[speed], outputs=[copy], queue=False)
+        return copy
+
+    wire_generate_speed(practice_gen_speed)
+
+    def new_generate_speed() -> Any:
+        """Another Generate speed slider (e.g. on the History tab), tied to `speed`."""
+        return wire_generate_speed(generate_speed_slider(speed.value))
+
     def on_page_load():
         """Show the saved settings: the page may have been opened before they changed."""
         p = handlers.preferences()
@@ -1115,5 +1217,6 @@ def build_practice_tab(
         show_rom=show_rom, show_en=show_en, tts_model=tts_model, tts_note=tts_note,
         voice=voice, speed=speed, autoplay=autoplay, now_playing=now_playing,
         asr_method=asr_method, mic=mic, error_outputs=error_outputs,
-        turn_panel=turn_panel, play=play, page_load=page_load, handlers=handlers,
+        turn_panel=turn_panel, play=play, generate_speed=new_generate_speed,
+        page_load=page_load, handlers=handlers,
     )

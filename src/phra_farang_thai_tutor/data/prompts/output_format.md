@@ -9,6 +9,7 @@ Reply with one JSON object with exactly these keys:
   - `original`: the part of the user's message that was wrong, exactly as he wrote or said it
   - `corrected_thai`: how to say it correctly, in Thai script
   - `corrected_romanisation`: the correction, romanised
+  - `corrected_english`: what the corrected Thai means, in English
   - `explanation_english`: a short explanation in English; start it with "Register:" when the mistake is one of register
 
   If the user wrote in English or in romanisation, give how to say it in Thai script as a correction. If his message was correct, or there was no user message yet, give an empty list.
@@ -34,6 +35,7 @@ The user (a monk on alms round) has received food from a laywoman and said: ข�
       "original": "ขอบคุณครับ",
       "corrected_thai": "อนุโมทนา",
       "corrected_romanisation": "ànúmōthánā",
+      "corrected_english": "I rejoice in your merit.",
       "explanation_english": "Register: a monk does not thank a lay person for an offering with ขอบคุณ, and ครับ is lay speech. Receive the food in silence, or say อนุโมทนา (\"I rejoice in your merit\") or เจริญพร."
     }
   ],

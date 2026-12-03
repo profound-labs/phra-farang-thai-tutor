@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import gradio as gr
 
 from phra_farang_thai_tutor.export import export_apkg, export_csv, export_path
+from phra_farang_thai_tutor.ui.practice import speed_buttons
 from phra_farang_thai_tutor.vocab import (
     FORM_FIELDS,
     TABLE_HEADERS,
@@ -247,6 +248,7 @@ def build_vocabulary_tab(
         cancel_btn = gr.Button("Cancel", visible=False, min_width=80)
     status = gr.Markdown("")
     player = gr.Audio(label="Vocabulary audio", interactive=False, autoplay=True)
+    speed_buttons()
 
     with gr.Accordion("Export", open=True, elem_classes=["vocab-export"]):
         with gr.Row(equal_height=True):

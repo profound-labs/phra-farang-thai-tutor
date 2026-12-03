@@ -57,11 +57,72 @@ PLAY_BUTTON_SCRIPT = """
 """ % json.dumps(PLAY_TITLE)
 
 
+PLAYBACK_RATES = (0.25, 0.5, 1.0)
+PLAYBACK_RATE_KEY = "pftt-playback-rate"
+
+# The playback speed of every audio player, chosen with the `.pftt-speed` buttons (see
+# `speed_buttons_html`) and kept in localStorage, so it holds for every new phrase and
+# across visits. Gradio's players play through WaveSurfer, whose <audio> element is not in
+# the page, so the speed is set in `HTMLMediaElement.play`, which every player goes through
+# (autoplay too); a capturing "play" listener covers <audio> elements that are in the page.
+SPEED_SCRIPT = """
+<script>
+(() => {
+  const KEY = %s, RATES = %s;
+  let rate = parseFloat(localStorage.getItem(KEY));
+  if (!RATES.includes(rate)) rate = 1;
+  const playing = new Set();  // WeakRefs to the media elements that have played
+  const apply = (m) => {
+    if (m.playbackRate !== rate) m.playbackRate = rate;
+    m.defaultPlaybackRate = rate;
+    m.preservesPitch = true;
+    playing.add(new WeakRef(m));
+  };
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...args) {
+    apply(this);
+    return play.apply(this, args);
+  };
+  document.addEventListener("play", (e) => {
+    if (e.target instanceof HTMLMediaElement) apply(e.target);
+  }, true);
+  const mark = () => document.querySelectorAll(".pftt-speed button[data-rate]").forEach(
+    (b) => b.classList.toggle("selected", parseFloat(b.dataset.rate) === rate));
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".pftt-speed button[data-rate]");
+    if (!b) return;
+    rate = parseFloat(b.dataset.rate);
+    localStorage.setItem(KEY, String(rate));
+    for (const ref of [...playing]) {
+      const m = ref.deref();
+      if (m) apply(m); else playing.delete(ref);
+    }
+    mark();
+  });
+  const start = () => {
+    mark();
+    new MutationObserver(mark).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
+""" % (json.dumps(PLAYBACK_RATE_KEY), json.dumps(list(PLAYBACK_RATES)))
+
+
+def speed_buttons_html() -> str:
+    """The playback-speed buttons shown under a player; `SPEED_SCRIPT` makes them work."""
+    buttons = "".join(
+        f'<button type="button" data-rate="{rate:g}">{rate:g}×</button>'
+        for rate in PLAYBACK_RATES
+    )
+    return f'<div class="pftt-speed"><span>Playback speed</span>{buttons}</div>'
+
+
 def appearance() -> dict[str, str]:
     """The page CSS and `<head>` additions."""
     return {
         "css": load_package_text("ui/styles.css"),
-        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT,
+        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT + SPEED_SCRIPT,
     }
 
 

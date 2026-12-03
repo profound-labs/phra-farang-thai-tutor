@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from phra_farang_thai_tutor import prompts, settings
 from phra_farang_thai_tutor.llm import LLMError, generate_turn
-from phra_farang_thai_tutor.models import ChatMessage, TurnResult
+from phra_farang_thai_tutor.models import ChatMessage, Keyword, TurnResult
 from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON, transcribe_typhoon
 
 if TYPE_CHECKING:
@@ -25,6 +25,15 @@ TITLE_SEPARATOR = " — "
 AUDIO_INSTRUCTION = (
     "My reply is in the audio. Write what I said, in Thai script, into user_transcript, "
     "base the corrections on that transcript, then reply."
+)
+# Sent to describe a word the user adds to the latest reply's keywords. Not stored.
+ADD_WORD_INSTRUCTION = (
+    "(This is not part of the conversation. I want to add “{word}” to my vocabulary; I may "
+    "have written it in Thai script, in English or romanised. Leave reply_thai, "
+    "reply_romanisation, reply_english and user_transcript empty, and corrections and "
+    "suggested_replies empty lists. Give exactly one item in keywords: this word or phrase "
+    "in Thai script, in its dictionary form, with its romanisation, meaning, part of speech, "
+    "is_monastic_term, and an example sentence that fits this conversation.)"
 )
 # Stored when Gemini returned no transcript, so the spoken turn is never blank.
 NO_TRANSCRIPT = "(no transcript)"
@@ -427,3 +436,59 @@ def send_audio(
     reply_index = len(state.history) - (1 if state.last_turn else 0)
     state.history.insert(reply_index, ChatMessage(role="user", text=transcript))
     return state
+
+
+def _last_reply_turn(state: SessionState) -> dict[str, Any] | None:
+    """The turn that holds `state.last_turn`, or None."""
+    for turn in reversed(state.turns):
+        if turn.get("result") is state.last_turn and state.last_turn is not None:
+            return turn
+    return None
+
+
+def add_word(
+    state: SessionState,
+    storage: Storage,
+    word: str,
+    provider: str,
+    model: str,
+    keys: dict[str, str | None],
+    llm: Any = generate_turn,
+) -> tuple[Keyword, bool]:
+    """Describe `word` with the LLM and add it to the latest reply's keywords.
+
+    The word may be Thai, English or romanised; the LLM gives it in Thai with its
+    romanisation, meaning and an example from this conversation. The reply is stored again
+    with the new keyword. Returns `(keyword, added)`; `added` is False when a keyword with
+    the same Thai was already there. Raises `ValueError` when there is nothing to add to,
+    and `LLMError` when the request fails or the reply has no keyword.
+    """
+    word = (word or "").strip()
+    if not word:
+        raise ValueError("Type a word first.")
+    turn = _last_reply_turn(state)
+    if state.conversation_id is None or turn is None or state.last_turn is None:
+        raise ValueError("There is no reply to add the word to yet.")
+
+    result = llm(
+        provider_name=provider,
+        model=model,
+        system_prompt=_system_prompt(state, provider),
+        history=list(state.history),
+        user_text=ADD_WORD_INSTRUCTION.format(word=word),
+        keys=keys,
+    )
+    keyword = next((k for k in result.keywords if k.thai.strip()), None)
+    if keyword is None:
+        raise LLMError(
+            kind="bad_response",
+            user_message=f"The AI did not describe “{word}”. Try again, or type it in Thai.",
+        )
+
+    reply = state.last_turn
+    if any(k.thai.strip() == keyword.thai.strip() for k in reply.keywords):
+        return keyword, False
+    reply.keywords.append(keyword)
+    if turn.get("message_id") is not None:
+        storage.update_message_content(turn["message_id"], reply.model_dump_json())
+    return keyword, True

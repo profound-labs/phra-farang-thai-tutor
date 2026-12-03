@@ -135,7 +135,8 @@ def test_output_format_example_is_valid_json_with_every_key():
         "corrections", "suggested_replies", "keywords", "user_transcript",
     }
     assert set(data["corrections"][0]) == {
-        "original", "corrected_thai", "corrected_romanisation", "explanation_english",
+        "original", "corrected_thai", "corrected_romanisation", "corrected_english",
+        "explanation_english",
     }
     assert set(data["suggested_replies"][0]) == {"thai", "romanisation", "english"}
     assert set(data["keywords"][0]) == {

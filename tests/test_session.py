@@ -10,12 +10,13 @@ import pytest
 
 from phra_farang_thai_tutor import prompts, settings
 from phra_farang_thai_tutor.llm import LLMError
-from phra_farang_thai_tutor.models import Correction, Suggestion, TurnResult
+from phra_farang_thai_tutor.models import Correction, Keyword, Suggestion, TurnResult
 from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON
 from phra_farang_thai_tutor.session import (
     AUDIO_INSTRUCTION,
     NO_TRANSCRIPT,
     SessionState,
+    add_word,
     conversation_title,
     load_conversation_state,
     make_turn,
@@ -561,3 +562,42 @@ def test_load_falls_back_for_a_deleted_type_and_unknown_settings(storage, conv_t
 def test_load_missing_conversation(storage):
     with pytest.raises(KeyError):
         load_conversation_state(storage, 99)
+
+
+# --- adding a word to the latest reply's keywords ------------------------------------------
+
+
+def test_add_word_appends_keyword_and_stores_it(storage, conv_type):
+    word = _result("", keywords=[Keyword(thai="กราบ", romanisation="gràap", english="to bow")])
+    llm = FakeLLM(_result("นิมนต์ครับ"), word)
+    state = _start(storage, conv_type, llm)
+    keyword, added = add_word(state, storage, "to bow", "gemini", "m", KEYS, llm=llm)
+
+    assert added and keyword.thai == "กราบ"
+    assert "to bow" in llm.calls[1]["user_text"]
+    assert [k.thai for k in state.last_turn.keywords] == ["กราบ"]
+    # The request is not stored as a message, but the reply is stored with the keyword.
+    assert len(storage.list_messages(state.conversation_id)) == 1
+    reloaded = load_conversation_state(storage, state.conversation_id)
+    assert [k.thai for k in reloaded.last_turn.keywords] == ["กราบ"]
+
+
+def test_add_word_already_in_keywords_is_not_added_twice(storage, conv_type):
+    kw = Keyword(thai="กราบ")
+    llm = FakeLLM(_result("นิมนต์ครับ", keywords=[kw]), _result("", keywords=[kw]))
+    state = _start(storage, conv_type, llm)
+    _, added = add_word(state, storage, "กราบ", "gemini", "m", KEYS, llm=llm)
+    assert not added
+    assert len(state.last_turn.keywords) == 1
+
+
+def test_add_word_without_keyword_in_reply_raises(storage, conv_type):
+    llm = FakeLLM(_result("นิมนต์ครับ"), _result(""))
+    state = _start(storage, conv_type, llm)
+    with pytest.raises(LLMError):
+        add_word(state, storage, "xyz", "gemini", "m", KEYS, llm=llm)
+
+
+def test_add_word_needs_a_reply(storage):
+    with pytest.raises(ValueError):
+        add_word(SessionState(), storage, "กราบ", "gemini", "m", KEYS, llm=FakeLLM())

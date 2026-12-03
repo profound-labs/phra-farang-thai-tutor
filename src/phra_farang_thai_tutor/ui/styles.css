@@ -160,6 +160,17 @@
   display: none !important;
 }
 
+/* Without the settings, the conversation and the latest-turn panel share the width. */
+#pftt-practice-row.settings-collapsed > .practice-main,
+#pftt-practice-row.settings-collapsed > .latest-turn {
+  flex: 1 1 0 !important;
+}
+
+.add-word-row {
+  margin-top: 0.4em;
+  align-items: center;
+}
+
 /* The top bar: the Settings toggle, then the status line. */
 .top-bar {
   align-items: center;
@@ -206,3 +217,37 @@
   font-family: "Sarabun", "Noto Sans Thai", sans-serif;
   font-size: 1.15em;
 }
+
+/* --- Playback speed: our 0.25× / 0.5× / 1× buttons (SPEED_SCRIPT) replace the player's
+   own button, which steps through speeds and resets for every new phrase. --- */
+button.playback[aria-label^="Adjust playback speed"] {
+  display: none !important;
+}
+
+.pftt-speed {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 0.85em;
+}
+
+.pftt-speed span {
+  opacity: 0.75;
+  margin-right: 0.2em;
+}
+
+.pftt-speed button {
+  padding: 0.15em 0.7em;
+  border-radius: 6px;
+  border: 1px solid var(--border-color-primary);
+  background: var(--button-secondary-background-fill);
+  color: var(--button-secondary-text-color);
+  cursor: pointer;
+}
+
+.pftt-speed button.selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--button-primary-text-color, white);
+}
+

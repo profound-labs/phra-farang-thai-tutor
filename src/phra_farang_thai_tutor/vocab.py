@@ -11,10 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from phra_farang_thai_tutor.models import Keyword
 from phra_farang_thai_tutor.storage import VOCAB_FIELDS, split_tags
 
 if TYPE_CHECKING:
-    from phra_farang_thai_tutor.models import Keyword
+    from phra_farang_thai_tutor.models import Correction
     from phra_farang_thai_tutor.storage import Storage
 
 # The table columns in the Vocabulary tab.
@@ -47,6 +48,20 @@ def keyword_to_vocab(keyword: Keyword, conv_type_name: str = "") -> dict[str, An
         "conversation_type": (conv_type_name or "").strip(),
         "tags": "",
     }
+
+
+def correction_to_keyword(correction: Correction) -> Keyword:
+    """A keyword for a correction's corrected phrase, so it can be saved like one.
+
+    The English is what the phrase means; older replies have no `corrected_english`, so
+    they fall back to the explanation of the mistake.
+    """
+    return Keyword(
+        thai=correction.corrected_thai,
+        romanisation=correction.corrected_romanisation,
+        english=correction.corrected_english or correction.explanation_english,
+        part_of_speech="phrase",
+    )
 
 
 def _is_empty(value: Any) -> bool:

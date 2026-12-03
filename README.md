@@ -112,11 +112,18 @@ To update later, run `git pull` and then `pip install -e .` in the project folde
    permission the first time.
 4. The panel on the right shows the latest reply's corrections, suggested replies and
    keywords. Click a suggested reply to copy it into the text box, 🔊 to hear a phrase, and
-   **Save** to add a keyword to your vocabulary. If the word is already there,
-   **Update existing** fills in the fields you had left empty.
-5. Click ▶ under any AI message (next to the copy icon) to hear it again.
+   **Save** to add a keyword or a corrected phrase to your vocabulary. If it is already
+   there, **Update existing** fills in the fields you had left empty. To add a word of your
+   own, type it under the keywords (in Thai, English or romanised) and click **Add word**:
+   the AI gives its Thai, romanisation, meaning and an example, and it can then be saved
+   like the other keywords. In the conversation, corrections are shown under your message.
+5. Click ▶ under any AI message (next to the copy icon) to hear it again. The
+   **0.25× / 0.5× / 1×** buttons under the player set the playback speed for every phrase
+   you play; the browser remembers it. The **Generate speed** slider above them sets the
+   speed the voice is generated at; it is the same setting as the Speech speed slider.
 6. Use **Show romanisation** and **Show English** to practise reading Thai script alone, and
-   **☰ Settings** to hide or show the settings column.
+   **☰ Settings** to hide or show the settings column. With the settings hidden, the
+   conversation and the panel on the right share the width equally.
 
 Your settings are remembered for the next time.
 

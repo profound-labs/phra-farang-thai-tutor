@@ -403,6 +403,12 @@ class Storage:
         with self._write() as conn:
             conn.execute("UPDATE messages SET transcript = ? WHERE id = ?", (transcript, message_id))
 
+    def update_message_content(self, message_id: int, content_json: str) -> None:
+        with self._write() as conn:
+            conn.execute(
+                "UPDATE messages SET content_json = ? WHERE id = ?", (content_json, message_id)
+            )
+
     def delete_message(self, message_id: int) -> None:
         with self._write() as conn:
             conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))

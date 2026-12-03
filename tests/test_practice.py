@@ -10,7 +10,7 @@ import pytest
 from phra_farang_thai_tutor import prompts, settings, tts
 from phra_farang_thai_tutor.config import Config
 from phra_farang_thai_tutor.llm import LLMError
-from phra_farang_thai_tutor.models import Suggestion, TurnResult
+from phra_farang_thai_tutor.models import Keyword, Suggestion, TurnResult
 from phra_farang_thai_tutor.session import make_turn
 from phra_farang_thai_tutor.speech import ASR_GEMINI, ASR_TYPHOON
 from phra_farang_thai_tutor.tts import (
@@ -615,3 +615,50 @@ def test_preferences_never_save_on_change_beside_a_choice_update(tmp_data_dir, s
 
     assert chained_after(tab.provider)
     assert chained_after(tab.tts_model)
+
+
+# --- adding a word -------------------------------------------------------------------------
+
+
+def test_add_word_handler_reports_added_word(tmp_data_dir, seeded):
+    word = TurnResult(keywords=[Keyword(thai="กราบ", english="to bow")])
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(_result(), word))
+    state = _new(h, seeded).state
+    info, error = h.add_word("to bow", state, "gemini", "gemini-2.5-flash")
+    assert not error
+    assert "กราบ" in info
+    assert [k.thai for k in state.last_turn.keywords] == ["กราบ"]
+
+
+def test_add_word_handler_errors(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(_result(), LLMError("network", "Offline.")))
+    assert h.add_word("  ", None, "gemini", "m") == ("", "")
+    assert "New conversation" in h.add_word("กราบ", None, "gemini", "m")[1]
+    state = _new(h, seeded).state
+    assert "Offline." in h.add_word("กราบ", state, "gemini", "m")[1]
+
+
+def test_speech_speed_goes_from_a_quarter_to_normal(tmp_data_dir, seeded):
+    assert (settings.TTS_SPEED_MIN, settings.TTS_SPEED_MAX) == (0.25, 1.0)
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    seeded.set_preferences({"speed": 0.25})
+    assert h.preferences()["speed"] == 0.25
+    # A speed saved under the old range (up to 1.5) is no longer allowed.
+    seeded.set_preferences({"speed": 1.3})
+    assert h.preferences()["speed"] == settings.TTS_SPEED_DEFAULT
+
+
+
+def test_generate_speed_sliders_show_the_saved_speed(seeded, tmp_data_dir):
+    from phra_farang_thai_tutor.ui import build_ui
+
+    seeded.set_preferences({"speed": 0.35})
+    demo = build_ui(_config(tmp_data_dir), storage=seeded)
+    copies = [b for b in demo.blocks.values()
+              if "pftt-gen-speed" in (getattr(b, "elem_classes", None) or [])]
+    assert len(copies) == 2  # Practice and History
+    for copy in copies:
+        assert copy.value == 0.35
+        assert (copy.minimum, copy.maximum, copy.step) == (
+            demo.practice.speed.minimum, demo.practice.speed.maximum, demo.practice.speed.step
+        )

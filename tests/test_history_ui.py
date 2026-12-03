@@ -124,3 +124,13 @@ def test_build_ui_has_the_history_and_types_tabs(seeded, tmp_data_dir):
 
     assert len(demo.history_tab.handlers.table()) == 1
     assert demo.conversation_types.handlers.choices()
+
+
+def test_speed_buttons_and_script_are_on_the_page():
+    from phra_farang_thai_tutor.ui import PLAYBACK_RATES, appearance, speed_buttons_html
+
+    html_ = speed_buttons_html()
+    assert [f'data-rate="{r:g}"' in html_ for r in PLAYBACK_RATES] == [True] * 3
+    assert PLAYBACK_RATES == (0.25, 0.5, 1.0)
+    head = appearance()["head"]
+    assert "HTMLMediaElement.prototype.play" in head and "localStorage" in head

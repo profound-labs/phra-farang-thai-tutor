@@ -20,6 +20,7 @@ from phra_farang_thai_tutor.ui.practice import (
     chat_component,
     conv_type_name,
     conversation_type_choices,
+    speed_buttons,
     turn_reply_text,
 )
 from phra_farang_thai_tutor.ui.render import render_chat
@@ -188,6 +189,8 @@ def build_history_tab(storage: Storage, practice: PracticeTab, tabs: Any) -> His
                 chatbot = chat_component("Past conversation", height=520)
             with gr.Column(scale=2, min_width=280, elem_classes=["latest-turn"]):
                 player = gr.Audio(label="Now playing", interactive=False, autoplay=True)
+                practice.generate_speed()
+                speed_buttons()
                 errors = build_error_panel()
                 turn = gr.Dropdown(
                     [], value=None, label="Reply to show (or click it in the conversation)"

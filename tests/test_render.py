@@ -255,3 +255,55 @@ def test_keyword_html_shows_monastic_badge():
     assert "บิณฑบาต" in html_ and "badge-monastic" in html_
     assert "alms round" not in html_
     assert "badge-monastic" not in render_keyword_html(Keyword(thai="ข้าว"))
+
+
+# --- corrections go under the user's message -------------------------------------------
+
+
+def _corrected_reply() -> TurnResult:
+    return _result(
+        corrections=[
+            Correction(
+                original="เกามาครับ",
+                corrected_thai="กระผมมาครับ",
+                explanation_english="Register: a monk uses กระผม.",
+            )
+        ]
+    )
+
+
+def test_render_chat_shows_corrections_under_the_user_message():
+    opening, reply = _result(), _corrected_reply()
+    turns = [
+        make_turn("assistant", text=opening.reply_thai, result=opening, message_id=1),
+        make_turn("user", text="เกามาครับ", message_id=2),
+        make_turn("assistant", text=reply.reply_thai, result=reply, message_id=3),
+    ]
+    messages = render_chat(turns)
+    assert "กระผมมาครับ" in messages[1]["content"]
+    assert '<div class="correction">' in messages[1]["content"]
+    assert "กระผมมาครับ" not in messages[2]["content"]
+    assert '<div class="correction">' not in messages[2]["content"]
+
+
+def test_render_chat_unanswered_user_message_has_no_corrections():
+    turns = [make_turn("user", text="เกามาครับ", message_id=1)]
+    assert '<div class="correction">' not in render_chat(turns)[0]["content"]
+
+
+def test_render_chat_reply_without_user_message_keeps_its_corrections():
+    reply = _corrected_reply()
+    turns = [make_turn("assistant", text=reply.reply_thai, result=reply, message_id=1)]
+    assert "กระผมมาครับ" in render_chat(turns)[0]["content"]
+
+
+def test_corrections_under_spoken_message_follow_toggles():
+    reply = _corrected_reply()
+    turns = [
+        make_turn("user", text="เกามาครับ", transcript="เกามาครับ", message_id=1),
+        make_turn("assistant", text=reply.reply_thai, result=reply, message_id=2),
+    ]
+    out = render_chat(turns, show_rom=False, show_en=False)[0]["content"]
+    assert "🎤" in out
+    assert "กระผมมาครับ" in out
+    assert "a monk uses" not in out

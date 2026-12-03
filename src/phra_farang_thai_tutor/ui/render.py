@@ -62,28 +62,46 @@ def _error_turn_html(turn: dict[str, Any]) -> str:
     return "".join(parts)
 
 
+def _turn_result(turn: dict[str, Any] | None) -> TurnResult | None:
+    """The turn's structured reply, or None (user turns, error turns)."""
+    if not isinstance(turn, dict):
+        return None
+    result = turn.get("result")
+    if isinstance(result, dict):
+        result = TurnResult.model_validate(result)
+    return result if isinstance(result, TurnResult) else None
+
+
 def render_turn_html(
-    turn: dict[str, Any], show_rom: bool = True, show_en: bool = True
+    turn: dict[str, Any],
+    show_rom: bool = True,
+    show_en: bool = True,
+    corrections: list[Correction] | None = None,
+    show_corrections: bool = True,
 ) -> str:
     """Render one turn (a `session.make_turn` dict) as HTML.
 
     The Thai is always shown. The romanisation and English are left out when their toggle
     is off; corrections follow the same rule for their romanisation and explanation.
+
+    A user turn shows `corrections` under the message (the corrections of the reply to
+    it). An assistant turn shows its own corrections unless `show_corrections` is False.
     """
     if turn.get("role") == "user":
         transcript = turn.get("transcript")
         if transcript:
             # A spoken turn: show what was heard, marked with a microphone.
-            return (
+            parts = [(
                 f'<div class="thai"><span class="spoken" title="Spoken">{SPOKEN_MARK}</span> '
                 f"{_escape(transcript)}</div>"
-            )
-        return f'<div class="thai">{_escape(turn.get("text"))}</div>'
+            )]
+        else:
+            parts = [f'<div class="thai">{_escape(turn.get("text"))}</div>']
+        parts.extend(_correction_html(c, show_rom, show_en) for c in corrections or [])
+        return "\n".join(parts)
 
-    result = turn.get("result")
-    if isinstance(result, dict):
-        result = TurnResult.model_validate(result)
-    if not isinstance(result, TurnResult):
+    result = _turn_result(turn)
+    if result is None:
         return _error_turn_html(turn)
 
     parts = [f'<div class="thai">{_escape(result.reply_thai)}</div>']
@@ -91,7 +109,8 @@ def render_turn_html(
         parts.append(f'<div class="romanisation">{_escape(result.reply_romanisation)}</div>')
     if show_en and result.reply_english:
         parts.append(f'<div class="english">{_escape(result.reply_english)}</div>')
-    parts.extend(_correction_html(c, show_rom, show_en) for c in result.corrections)
+    if show_corrections:
+        parts.extend(_correction_html(c, show_rom, show_en) for c in result.corrections)
     return "\n".join(parts)
 
 
@@ -125,11 +144,23 @@ def render_keyword_html(keyword: Keyword, show_rom: bool = True, show_en: bool =
 def render_chat(
     turns: list[dict[str, Any]], show_rom: bool = True, show_en: bool = True
 ) -> list[dict[str, str]]:
-    """The turns as messages for `gr.Chatbot(type="messages")`."""
-    return [
-        {
-            "role": turn.get("role", "assistant"),
-            "content": render_turn_html(turn, show_rom, show_en),
-        }
-        for turn in turns
-    ]
+    """The turns as messages for `gr.Chatbot(type="messages")`.
+
+    A reply's corrections are about the user's message before it, so they are shown under
+    that message. A reply with no user message before it keeps its corrections.
+    """
+    messages = []
+    for i, turn in enumerate(turns):
+        role = turn.get("role", "assistant")
+        if role == "user":
+            reply = _turn_result(turns[i + 1]) if i + 1 < len(turns) else None
+            content = render_turn_html(
+                turn, show_rom, show_en, corrections=reply.corrections if reply else None
+            )
+        else:
+            after_user = i > 0 and turns[i - 1].get("role") == "user"
+            content = render_turn_html(
+                turn, show_rom, show_en, show_corrections=not after_user
+            )
+        messages.append({"role": role, "content": content})
+    return messages

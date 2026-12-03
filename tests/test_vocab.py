@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from phra_farang_thai_tutor.models import Keyword
+from phra_farang_thai_tutor.models import Correction, Keyword
 from phra_farang_thai_tutor.vocab import (
     TABLE_HEADERS,
     VocabService,
     audio_file,
+    correction_to_keyword,
     ensure_audio,
     keyword_to_vocab,
     merge_changes,
@@ -222,3 +223,31 @@ def test_audio_for_synthesises_missing_file(service, storage, tmp_data_dir):
     assert storage.get_vocab(vocab_id)["audio_path"] == "audio/1.wav"
     assert service.audio_for(vocab_id, "fastthaig2p", None) == path
     assert len(service.tts.calls) == 1
+
+
+# --- corrections as vocabulary -----------------------------------------------------------
+
+
+def test_correction_to_keyword_uses_the_corrected_phrase():
+    kw = correction_to_keyword(Correction(
+        original="เกามาครับ", corrected_thai="กระผมมาครับ",
+        corrected_romanisation="kràp phǒm mā khráp", corrected_english="I have come.",
+        explanation_english="Register: a monk uses กระผม.",
+    ))
+    assert (kw.thai, kw.romanisation, kw.english, kw.part_of_speech) == (
+        "กระผมมาครับ", "kràp phǒm mā khráp", "I have come.", "phrase",
+    )
+
+
+def test_correction_to_keyword_falls_back_to_the_explanation():
+    kw = correction_to_keyword(Correction(
+        corrected_thai="กระผม", explanation_english="Register: a monk uses กระผม."
+    ))
+    assert kw.english == "Register: a monk uses กระผม."
+
+
+def test_saving_a_correction_creates_an_entry(service, storage):
+    kw = correction_to_keyword(Correction(corrected_thai="กระผมมาครับ", corrected_english="x"))
+    result = service.save_keyword(kw, "Free conversation", "facebook-mms", None)
+    assert result.created
+    assert storage.find_vocab_by_thai("กระผมมาครับ")["part_of_speech"] == "phrase"
