@@ -351,4 +351,6 @@ def test_preferences_round_trip(storage):
     assert storage.get_preferences() == {
         "provider": "typhoon", "speed": 1.2, "autoplay": False, "voice": "ไทย",
     }
+    storage.clear_preferences()
+    assert storage.get_preferences() == {}
 

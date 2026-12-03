@@ -537,3 +537,8 @@ class Storage:
                 "updated_at = excluded.updated_at",
                 [(k, json.dumps(v, ensure_ascii=False), ts) for k, v in values.items()],
             )
+
+    def clear_preferences(self) -> None:
+        """Forget all stored preferences."""
+        with self._write() as conn:
+            conn.execute("DELETE FROM preferences")

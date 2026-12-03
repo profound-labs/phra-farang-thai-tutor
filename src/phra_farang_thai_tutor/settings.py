@@ -28,6 +28,11 @@ MODELS_BY_PROVIDER = {
     PROVIDER_TYPHOON: TYPHOON_MODELS,
 }
 
+# The model setting that names no model: the app uses the provider's recommended model,
+# the first in its list above, so the choice follows when the list is updated.
+MODEL_DEFAULT = "default"
+MODEL_DEFAULT_LABEL = "Default (recommended)"
+
 # Recent google-genai versions default to the `v1` API, which rejects system instructions
 # ("Developer instruction is not enabled for api version v1"). Structured output and
 # system instructions need `v1beta`.

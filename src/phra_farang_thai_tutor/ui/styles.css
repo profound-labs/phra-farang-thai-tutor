@@ -177,7 +177,13 @@
   gap: 0.75em;
 }
 
-.settings-toggle {
+/* The status line shows only after a click on "ⓘ Status" (TOGGLE_STATUS_JS). */
+body:not(.pftt-status-shown) .status-bar {
+  display: none;
+}
+
+.settings-toggle,
+.status-toggle {
   align-self: center;
   width: auto !important;
   flex-grow: 0 !important;

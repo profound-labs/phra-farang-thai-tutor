@@ -51,8 +51,8 @@ The second cell keeps running while you use the app. To stop the app, stop the c
 
 Your vocabulary and conversation history are saved on your Google Drive (see
 [Where your data is stored](#4-where-your-data-is-stored)), so they are still there next time.
-If Drive access is declined, the app still runs, but the status bar warns that nothing will be
-kept after the runtime is reset.
+If Drive access is declined, the app still runs, but a warning at the top says that nothing
+will be kept after the runtime is reset.
 
 Next time, open the notebook again and run both cells. The secrets are remembered.
 
@@ -125,7 +125,15 @@ To update later, run `git pull` and then `pip install -e .` in the project folde
    **☰ Settings** to hide or show the settings column. With the settings hidden, the
    conversation and the panel on the right share the width equally.
 
-Your settings are remembered for the next time.
+Your settings are remembered for the next time. **Reset to defaults**, at the bottom of the
+settings column, sets them all back.
+
+**Model:** leave it on *Default (recommended)* and the app uses the model it recommends for the
+provider, which follows when the app is updated. Choose a model by name only to try a
+different one.
+
+**Status:** click **ⓘ Status** at the top to show or hide which API keys were found and where
+the database is. Warnings (a missing key, Drive not mounted) are always shown.
 
 **Speech recognition:** with Gemini you can choose *Typhoon ASR* (the default if you have a
 Typhoon key) or *Gemini audio* (Gemini hears the recording directly). With Typhoon, speech
@@ -170,8 +178,8 @@ other provider.
 | Colab, without Drive | `/content/PhraFarangThaiTutor/`, **lost when the runtime is reset** |
 
 The folder holds the database (`phra_farang_thai_tutor.sqlite3`: vocabulary, conversations,
-your conversation types and settings), `audio/` and `exports/`. The status bar at the top of
-the app shows the database path. To back up your data, stop the app and copy the folder.
+your conversation types and settings), `audio/` and `exports/`. Click **ⓘ Status** at the top
+of the app to see the database path. To back up your data, stop the app and copy the folder.
 
 On your own computer, you can keep the data elsewhere by setting `PHRA_FARANG_DATA_DIR` to a
 folder path, in the shell or in `.env`.

@@ -26,7 +26,9 @@ from phra_farang_thai_tutor.ui.practice import (
     default_model,
     default_provider,
     model_choices,
+    model_options,
     provider_choices,
+    resolve_model,
     turn_reply_text,
 )
 
@@ -115,6 +117,21 @@ def test_models_follow_provider():
     assert default_model("nope") is None
 
 
+def test_model_options_start_with_default():
+    options = model_options("typhoon")
+    assert options[0][1] == settings.MODEL_DEFAULT
+    assert options[0][0].startswith(settings.MODEL_DEFAULT_LABEL)
+    assert default_model("typhoon") in options[0][0]  # the label names the recommended model
+    assert [v for _, v in options[1:]] == model_choices("typhoon")
+
+
+def test_resolve_model():
+    assert resolve_model("gemini", settings.MODEL_DEFAULT) == default_model("gemini")
+    assert resolve_model("gemini", "gemini-2.5-flash-lite") == "gemini-2.5-flash-lite"
+    assert resolve_model("gemini", "gone-model") == default_model("gemini")
+    assert resolve_model("typhoon", "gemini-2.5-flash") == default_model("typhoon")
+
+
 def test_conversation_type_choices_lists_builtins(seeded):
     names = [name for name, _ in conversation_type_choices(seeded)]
     assert names[: len(prompts.builtin_conversation_types())] == [
@@ -129,8 +146,8 @@ def test_select_provider_with_key_switches_models(tmp_data_dir, seeded):
     h = _handlers(tmp_data_dir, seeded, FakeLLM())
     provider, models, model, error = h.select_provider("typhoon", "gemini")
     assert provider == "typhoon"
-    assert models == model_choices("typhoon")
-    assert model == models[0]
+    assert models == model_options("typhoon")
+    assert model == settings.MODEL_DEFAULT
     assert error == ""
 
 
@@ -138,7 +155,7 @@ def test_select_provider_without_key_is_refused(tmp_data_dir, seeded):
     h = _handlers(tmp_data_dir, seeded, FakeLLM(), typhoon=None)
     provider, models, _, error = h.select_provider("typhoon", "gemini")
     assert provider == "gemini"
-    assert models == model_choices("gemini")
+    assert models == model_options("gemini")
     assert "no API key" in error
 
 
@@ -230,6 +247,21 @@ def test_send_uses_the_currently_selected_provider(tmp_data_dir, seeded):
     assert llm.calls[-1]["model"] == "typhoon-v2.5-30b-a3b-instruct"
 
 
+def test_default_model_setting_sends_the_recommended_model(tmp_data_dir, seeded):
+    llm = FakeLLM(_result(), _result("ยินดี"))
+    h = _handlers(tmp_data_dir, seeded, llm)
+    type_id = default_conversation_type(conversation_type_choices(seeded))
+    out = h.new_conversation(
+        type_id, "senior_monk", "beginner", "gemini", settings.MODEL_DEFAULT, None
+    )
+    assert out.ok
+    assert llm.calls[-1]["model"] == default_model("gemini")
+    h.send("สวัสดี", out.state, "gemini", settings.MODEL_DEFAULT)
+    assert llm.calls[-1]["model"] == default_model("gemini")
+    # The conversation records the model that was used, not "default".
+    assert seeded.get_conversation(out.state.conversation_id)["model"] == default_model("gemini")
+
+
 # --- layout ---------------------------------------------------------------------------
 
 
@@ -239,7 +271,7 @@ def test_build_ui_with_practice_tab(tmp_data_dir, seeded):
     demo = build_ui(_config(tmp_data_dir), storage=seeded)
     tab = demo.practice  # type: ignore[attr-defined]
     assert tab.provider.value == "typhoon"
-    assert tab.model.value == model_choices("typhoon")[0]
+    assert tab.model.value == settings.MODEL_DEFAULT
     assert tab.conv_type.value == dict(conversation_type_choices(seeded))[
         settings.DEFAULT_CONVERSATION_TYPE
     ]
@@ -538,7 +570,7 @@ def test_preferences_default_when_nothing_saved(tmp_data_dir, seeded):
     h = _handlers(tmp_data_dir, seeded, FakeLLM())
     p = h.preferences()
     assert p["provider"] == "typhoon"
-    assert p["model"] == default_model("typhoon")
+    assert p["model"] == settings.MODEL_DEFAULT
     assert p["asr_method"] == ASR_TYPHOON
     assert p["conv_type"] == default_conversation_type(conversation_type_choices(seeded))
     assert p["partner"] == settings.DEFAULT_PARTNER
@@ -573,13 +605,43 @@ def test_stale_preferences_fall_back(tmp_data_dir, seeded):
     })
     p = _handlers(tmp_data_dir, seeded, FakeLLM(), typhoon=None).preferences()
     assert p["provider"] == "gemini"  # typhoon has no key now
-    assert p["model"] == default_model("gemini")
+    assert p["model"] == settings.MODEL_DEFAULT
     assert p["asr_method"] == ASR_GEMINI
     assert p["conv_type"] == default_conversation_type(conversation_type_choices(seeded))
     assert p["partner"] == settings.DEFAULT_PARTNER
     assert p["voice"] == default_voice("makham")  # thai_som is not a makham voice
     assert p["speed"] == settings.TTS_SPEED_DEFAULT
     assert p["autoplay"] is True
+
+
+def test_older_saved_model_moves_to_default_once(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.ui.practice import PREFERENCES_VERSION_KEY
+
+    # Saved by an older version: a model by name, no preferences version.
+    seeded.set_preferences({"provider": "gemini", "model": "gemini-2.5-flash-lite",
+                            "level": "advanced"})
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    p = h.preferences()
+    assert p["model"] == settings.MODEL_DEFAULT
+    assert p["level"] == "advanced"  # the other settings are kept
+    assert seeded.get_preferences()["model"] == settings.MODEL_DEFAULT
+    assert PREFERENCES_VERSION_KEY in seeded.get_preferences()
+
+    # A model chosen after the upgrade is kept.
+    h.save_preferences({**p, "model": "gemini-2.5-flash-lite"})
+    assert _handlers(tmp_data_dir, seeded, FakeLLM()).preferences()["model"] == (
+        "gemini-2.5-flash-lite"
+    )
+
+
+def test_reset_preferences(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    defaults = h.preferences()
+    h.save_preferences({**defaults, "model": "typhoon-v2.5-30b-a3b-instruct",
+                        "level": "advanced", "speed": 0.5, "show_en": False})
+    assert h.preferences() != defaults
+    assert h.reset_preferences() == defaults
+    assert h.preferences() == defaults
 
 
 def test_build_ui_uses_saved_preferences(tmp_data_dir, seeded):
@@ -662,3 +724,14 @@ def test_generate_speed_sliders_show_the_saved_speed(seeded, tmp_data_dir):
         assert (copy.minimum, copy.maximum, copy.step) == (
             demo.practice.speed.minimum, demo.practice.speed.maximum, demo.practice.speed.step
         )
+
+
+def test_status_line_is_hidden_until_the_status_button(tmp_data_dir, seeded):
+    from phra_farang_thai_tutor.resources import load_package_text
+    from phra_farang_thai_tutor.ui import STATUS_SHOWN_CLASS, build_ui
+
+    demo = build_ui(_config(tmp_data_dir), storage=seeded)
+    labels = [getattr(b, "value", None) for b in demo.blocks.values()]
+    assert "ⓘ Status" in labels and "Reset to defaults" in labels
+    css = load_package_text("ui/styles.css")
+    assert f"body:not(.{STATUS_SHOWN_CLASS}) .status-bar" in css

@@ -155,6 +155,16 @@ def status_html(config: Config) -> str:
     return out
 
 
+# The status line (API keys, Drive, database path) is hidden until the "Status" button is
+# clicked; the class on <body> shows it (see styles.css). Warnings are always shown.
+STATUS_SHOWN_CLASS = "pftt-status-shown"
+TOGGLE_STATUS_JS = f"""
+() => {{
+  document.body.classList.toggle({json.dumps(STATUS_SHOWN_CLASS)});
+}}
+"""
+
+
 def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
     """Build the whole app. Call `launch_kwargs(demo)` for the extra `launch()` arguments."""
     import gradio as gr
@@ -170,6 +180,10 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                     "☰ Settings", size="sm", scale=0, min_width=110,
                     elem_classes=["settings-toggle"],
                 ).click(None, js=TOGGLE_SETTINGS_JS, queue=False)
+            gr.Button(
+                "ⓘ Status", size="sm", scale=0, min_width=100,
+                elem_classes=["status-toggle"],
+            ).click(None, js=TOGGLE_STATUS_JS, queue=False)
             gr.HTML(status_html(config), elem_id="status-bar")
         with gr.Tabs() as tabs:
             with gr.Tab("Practice", id="practice"):

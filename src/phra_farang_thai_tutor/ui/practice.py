@@ -115,8 +115,25 @@ def model_choices(provider: str) -> list[str]:
 
 
 def default_model(provider: str) -> str | None:
+    """The provider's recommended model: the first in its list."""
     models = model_choices(provider)
     return models[0] if models else None
+
+
+def model_options(provider: str) -> list[tuple[str, str]]:
+    """`(label, value)` pairs for the model dropdown: "Default (recommended)" first, which
+    names no model and follows the app's recommendation, then each model by name."""
+    recommended = default_model(provider)
+    label = settings.MODEL_DEFAULT_LABEL + (f" · {recommended}" if recommended else "")
+    return [(label, settings.MODEL_DEFAULT)] + [(m, m) for m in model_choices(provider)]
+
+
+def resolve_model(provider: str, model: str | None) -> str:
+    """The model name to send to the API: the recommended one for the "Default" setting,
+    and for a model the provider no longer lists."""
+    if model and model != settings.MODEL_DEFAULT and model in model_choices(provider):
+        return model
+    return default_model(provider) or (model or "")
 
 
 def conversation_type_choices(storage: Storage) -> list[tuple[str, int]]:
@@ -151,6 +168,12 @@ PREFERENCE_KEYS = (
     "show_rom",
     "show_en",
 )
+
+# Stored beside the preferences. Settings saved before version 2 named a model; from
+# version 2 the model setting is "Default" unless a model is chosen, so older settings
+# are moved to "Default" once, when they are first read.
+PREFERENCES_VERSION_KEY = "preferences_version"
+PREFERENCES_VERSION = 2
 
 
 def turn_reply_text(turns: list[dict[str, Any]], index: Any) -> str:
@@ -259,14 +282,16 @@ class PracticeHandlers:
     def preferences(self) -> dict[str, Any]:
         """The saved settings, checked against what is available now (keys, models,
         conversation types, voices); anything stale or missing gets its default."""
-        saved = self.storage.get_preferences()
+        saved = self._upgraded(self.storage.get_preferences())
         prefs: dict[str, Any] = {}
 
         provider = saved.get("provider")
         if provider not in settings.PROVIDER_LABELS or not self.has_key(provider):
             provider = default_provider(self.config)
         prefs["provider"] = provider
-        prefs["model"] = _pick(saved.get("model"), model_choices(provider), default_model(provider))
+        prefs["model"] = _pick(
+            saved.get("model"), [v for _, v in model_options(provider)], settings.MODEL_DEFAULT
+        )
         asr_choices, asr_default, _, _ = self.asr_options(provider)
         prefs["asr_method"] = _pick(saved.get("asr_method"), asr_choices, asr_default)
 
@@ -304,13 +329,37 @@ class PracticeHandlers:
             prefs[key] = value if isinstance(value, bool) else True
         return prefs
 
+    def _upgraded(self, saved: dict[str, Any]) -> dict[str, Any]:
+        """Settings saved by an older version, moved to this one (and stored, once)."""
+        version = saved.get(PREFERENCES_VERSION_KEY)
+        if not saved or (isinstance(version, int) and version >= PREFERENCES_VERSION):
+            return saved
+        upgraded = {**saved, "model": settings.MODEL_DEFAULT,
+                    PREFERENCES_VERSION_KEY: PREFERENCES_VERSION}
+        try:
+            self.storage.set_preferences(
+                {"model": settings.MODEL_DEFAULT, PREFERENCES_VERSION_KEY: PREFERENCES_VERSION}
+            )
+        except Exception as e:
+            logger.warning("Upgrading preferences failed: %s", e)
+        return upgraded
+
     def save_preferences(self, values: dict[str, Any]) -> None:
         """Store the settings. Never raises: losing a preference must not break the UI."""
         values = {k: v for k, v in values.items() if k in PREFERENCE_KEYS}
+        values[PREFERENCES_VERSION_KEY] = PREFERENCES_VERSION
         try:
             self.storage.set_preferences(values)
         except Exception as e:
             logger.warning("Saving preferences failed: %s", e)
+
+    def reset_preferences(self) -> dict[str, Any]:
+        """Forget the saved settings and return the defaults. Never raises."""
+        try:
+            self.storage.clear_preferences()
+        except Exception as e:
+            logger.warning("Resetting preferences failed: %s", e)
+        return self.preferences()
 
     # -- vocabulary --
 
@@ -364,6 +413,7 @@ class PracticeHandlers:
         """
         if not (word or "").strip():
             return "", ""
+        model = resolve_model(provider, model)
         current = state or SessionState()
         problem = self.conversation_problem(current)
         if problem:
@@ -399,13 +449,14 @@ class PracticeHandlers:
 
     def select_provider(
         self, provider: str, previous: str
-    ) -> tuple[str, list[str], str | None, str]:
-        """Returns `(provider, models, model, error)`. A provider without a key is refused."""
+    ) -> tuple[str, list[tuple[str, str]], str, str]:
+        """Returns `(provider, model_options, model, error)`; the model is "Default".
+        A provider without a key is refused."""
         error = ""
         if not self.has_key(provider) and provider != previous:
             error = self.no_key_message(provider)
             provider = previous
-        return provider, model_choices(provider), default_model(provider), error
+        return provider, model_options(provider), settings.MODEL_DEFAULT, error
 
     # -- speech recognition --
 
@@ -453,6 +504,7 @@ class PracticeHandlers:
     ) -> TurnOutput:
         """Start a new conversation; the AI speaks first. On failure the old one stays."""
         current = state or SessionState()
+        model = resolve_model(provider, model)
 
         def unchanged(error: str) -> TurnOutput:
             return TurnOutput(current, render_chat(current.turns, show_rom, show_en), text, error)
@@ -485,6 +537,7 @@ class PracticeHandlers:
         An empty message does nothing: the output keeps the state and has no error.
         """
         current = state or SessionState()
+        model = resolve_model(provider, model)
 
         def kept(error: str = "") -> TurnOutput:
             return TurnOutput(current, render_chat(current.turns, show_rom, show_en), text, error)
@@ -521,6 +574,7 @@ class PracticeHandlers:
         put in the text box, so Send retries it without recording again.
         """
         current = state or SessionState()
+        model = resolve_model(provider, model)
 
         def kept(error: str = "", new_text: str = text) -> TurnOutput:
             return TurnOutput(
@@ -820,7 +874,8 @@ def build_practice_tab(
                 provider_choices(config), value=provider0, label="LLM provider"
             )
             model = gr.Dropdown(
-                model_choices(provider0), value=prefs0["model"], label="Model"
+                model_options(provider0), value=prefs0["model"], label="Model",
+                info="Default uses the model the app recommends for the provider.",
             )
             asr_choices0, _, _, _ = handlers.asr_options(provider0)
             mic_enabled0, mic_reason0 = handlers.asr_status(prefs0["asr_method"])
@@ -863,6 +918,7 @@ def build_practice_tab(
             autoplay = gr.Checkbox(value=prefs0["autoplay"], label="Autoplay new replies")
             show_rom = gr.Checkbox(value=prefs0["show_rom"], label="Show romanisation")
             show_en = gr.Checkbox(value=prefs0["show_en"], label="Show English")
+            reset_btn = gr.Button("Reset to defaults", size="sm", variant="secondary")
 
         with gr.Column(scale=3, min_width=320, elem_classes=["practice-main"]):
             chatbot = chat_component(
@@ -1178,15 +1234,14 @@ def build_practice_tab(
         """Another Generate speed slider (e.g. on the History tab), tied to `speed`."""
         return wire_generate_speed(generate_speed_slider(speed.value))
 
-    def on_page_load():
-        """Show the saved settings: the page may have been opened before they changed."""
-        p = handlers.preferences()
+    def show_preferences(p: dict[str, Any]) -> tuple[Any, ...]:
+        """Updates for `preference_outputs` that show the settings `p`."""
         choices, _, _, _ = handlers.asr_options(p["provider"])
         enabled, reason = handlers.asr_status(p["asr_method"])
         note = dependency_message(p["tts_model"])
         return (
             gr.update(value=p["provider"]),
-            gr.update(choices=model_choices(p["provider"]), value=p["model"]),
+            gr.update(choices=model_options(p["provider"]), value=p["model"]),
             p["provider"],
             gr.update(choices=choices, value=p["asr_method"]),
             *mic_updates(enabled, reason),
@@ -1202,14 +1257,23 @@ def build_practice_tab(
             gr.update(value=p["show_en"]),
         )
 
-    page_load = {
-        "fn": on_page_load,
-        "outputs": [
-            provider, model, previous_provider, asr_method, *mic_outputs, conv_type,
-            partner, level, tts_model, tts_note, voice, speed, autoplay, show_rom, show_en,
-        ],
-        "queue": False,
-    }
+    preference_outputs = [
+        provider, model, previous_provider, asr_method, *mic_outputs, conv_type,
+        partner, level, tts_model, tts_note, voice, speed, autoplay, show_rom, show_en,
+    ]
+
+    def on_page_load():
+        """Show the saved settings: the page may have been opened before they changed."""
+        return show_preferences(handlers.preferences())
+
+    def on_reset():
+        updates = show_preferences(handlers.reset_preferences())
+        gr.Info("Settings reset to the defaults.")
+        return updates
+
+    reset_btn.click(on_reset, outputs=preference_outputs, queue=False)
+
+    page_load = {"fn": on_page_load, "outputs": preference_outputs, "queue": False}
 
     return PracticeTab(
         state=state, version=version, chatbot=chatbot, text=text, conv_type=conv_type,
