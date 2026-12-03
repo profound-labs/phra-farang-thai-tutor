@@ -208,6 +208,16 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                     demo.vocabulary = vocabulary  # type: ignore[attr-defined]
                     # Keywords saved on the Practice tab show up when the tab is opened.
                     vocab_tab.select(**vocabulary.refresh)
+            with gr.Tab("Generate", id="generate"):
+                practice = getattr(demo, "practice", None)
+                if practice is None:
+                    gr.Markdown("Generating cards needs the database.")
+                else:
+                    from phra_farang_thai_tutor.ui.generate import build_generate_tab
+
+                    demo.generate = build_generate_tab(  # type: ignore[attr-defined]
+                        config, tts, practice
+                    )
             with gr.Tab("History", id="history") as history_tab:
                 practice = getattr(demo, "practice", None)
                 if practice is None:

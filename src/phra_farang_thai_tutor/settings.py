@@ -112,6 +112,15 @@ ANKI_DECK_ID = 1836151023
 ANKI_DECK_NAME = "Phra Farang Thai"
 ANKI_MODEL_NAME = "Phra Farang Thai"
 
+# The Generate tab's cards (Thai, Transliteration, Translation, Audio) have their own note
+# type, so a card with only some fields never overwrites a full vocabulary note. The deck's
+# id comes from its name, so each deck name is its own deck.
+GENERATED_ANKI_MODEL_ID = 1590431178
+GENERATED_ANKI_MODEL_NAME = "Phra Farang Thai (generated)"
+GENERATED_DECK_NAME = "Phra Farang Thai::Generated"
+# Lines sent to the LLM per request when glossing a pasted list.
+GENERATE_BATCH_SIZE = 40
+
 # --- Repository --------------------------------------------------------------
 
 GITHUB_REPO = "profound-labs/phra-farang-thai-tutor"

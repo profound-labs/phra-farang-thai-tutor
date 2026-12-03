@@ -48,8 +48,13 @@ class Provider(Protocol):
         user_text: str | None = None,
         audio_path: str | None = None,
         retry_hint: str | None = None,
+        response_schema: Any = None,
     ) -> str | dict[str, Any]:
-        """Send a request and return the raw JSON text or a parsed dict."""
+        """Send a request and return the raw JSON text or a parsed dict.
+
+        `response_schema` is a Pydantic model for providers with structured output
+        (Gemini); `None` means `TurnResult`.
+        """
         ...
 
 
@@ -146,6 +151,51 @@ def generate_turn(
                     raw_text=raw,
                 ) from second_err
             raise
+
+
+def generate_json(
+    provider_name: str,
+    model: str,
+    system_prompt: str,
+    user_text: str,
+    keys: dict[str, str | None] | None = None,
+    response_schema: Any = None,
+) -> dict[str, Any]:
+    """One stateless request whose reply is a JSON object (not a conversation turn).
+
+    `response_schema` is a Pydantic model; Gemini is held to it, Typhoon only gets the
+    system prompt. Retries once with *RETRY_HINT* on a reply that isn't JSON, like
+    ``generate_turn``. The caller validates the returned dict.
+    """
+    provider = _get_provider(provider_name, keys or {})
+
+    def _attempt(hint: str | None = None) -> dict[str, Any]:
+        raw = provider.generate(
+            model=model,
+            system_prompt=system_prompt,
+            history=[],
+            user_text=user_text,
+            retry_hint=hint,
+            response_schema=response_schema,
+        )
+        if isinstance(raw, dict):
+            return raw
+        try:
+            return parse_json_lenient(raw)
+        except ValueError as exc:
+            raise LLMError(
+                kind="bad_response",
+                user_message="The AI's reply wasn't valid JSON.",
+                raw_text=raw,
+            ) from exc
+
+    try:
+        return _attempt()
+    except LLMError as err:
+        if err.kind != "bad_response":
+            raise
+        log.warning("Reply was not JSON, retrying: %s", err)
+        return _attempt(hint=RETRY_HINT)
 
 
 def friendly_error(err: LLMError, other_provider_available: bool = False) -> str:

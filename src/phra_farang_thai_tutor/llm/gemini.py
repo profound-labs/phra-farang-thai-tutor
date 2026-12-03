@@ -56,8 +56,12 @@ class GeminiProvider:
         user_text: str | None = None,
         audio_path: str | None = None,
         retry_hint: str | None = None,
+        response_schema: Any = None,
     ) -> dict[str, Any]:
-        """Send the conversation to Gemini and return the parsed response dict."""
+        """Send the conversation to Gemini and return the parsed response dict.
+
+        The reply follows `response_schema` (a Pydantic model), `TurnResult` by default.
+        """
         from google import genai
         from google.genai import types
 
@@ -90,7 +94,7 @@ class GeminiProvider:
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
             response_mime_type="application/json",
-            response_schema=TurnResult,
+            response_schema=response_schema or TurnResult,
         )
 
         try:

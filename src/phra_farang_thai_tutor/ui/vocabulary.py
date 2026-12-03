@@ -1,8 +1,9 @@
 """The Vocabulary tab: filters, the table of entries, the edit form and the export.
 
 `VocabularyHandlers` holds the logic without Gradio components, so it can be tested with a
-temporary `Storage` and a fake TTS. `build_vocabulary_tab` lays out the tab. The audio uses
-the TTS model and voice chosen on the Practice tab.
+temporary `Storage` and a fake TTS. `build_vocabulary_tab` lays out the tab. Saving and
+playing use the TTS model and voice chosen in Settings; the export panel, hidden until the
+"Export" button is clicked, has its own TTS model, voice and speed.
 """
 
 from __future__ import annotations
@@ -13,12 +14,14 @@ from typing import TYPE_CHECKING, Any
 
 import gradio as gr
 
+from phra_farang_thai_tutor import settings
 from phra_farang_thai_tutor.export import export_apkg, export_csv, export_path
-from phra_farang_thai_tutor.ui.practice import speed_buttons
+from phra_farang_thai_tutor.ui.practice import speed_buttons, tts_options
 from phra_farang_thai_tutor.vocab import (
     FORM_FIELDS,
     TABLE_HEADERS,
     VocabService,
+    audio_file,
     table_rows,
 )
 
@@ -38,6 +41,8 @@ SCOPE_ALL = "All entries"
 SCOPE_FILTER = "Current filter"
 EXPORT_APKG = "apkg"
 EXPORT_CSV = "csv"
+EXPORT_SHOW = "⤓ Export"
+EXPORT_HIDE = "✕ Close export"
 
 
 def empty_form() -> dict[str, Any]:
@@ -73,12 +78,15 @@ class VocabularyHandlers:
         monastic_only: bool = False,
         model: str = "",
         voice: str | None = None,
+        speed: float = 1.0,
     ) -> tuple[str | None, str, str]:
         """Export to `exports/` as `.apkg` (with audio) or `.csv`.
 
-        `scope` is `SCOPE_ALL` or `SCOPE_FILTER` (the table's current filters). Missing
-        audio is made with the given TTS model and voice. Returns `(path, info, warning)`;
-        path is None when nothing was exported.
+        `scope` is `SCOPE_ALL` or `SCOPE_FILTER` (the table's current filters). The audio
+        is spoken with the given TTS model, voice and speed (cached, so a repeat export is
+        quick); an entry's stored audio is the fallback if that fails. An entry without
+        stored audio gets it at speed 1.0, as saving it would have. Returns
+        `(path, info, warning)`; path is None when nothing was exported.
         """
         if scope == SCOPE_FILTER:
             entries = self.storage.list_vocab(
@@ -92,12 +100,17 @@ class VocabularyHandlers:
         try:
             if kind == EXPORT_APKG:
 
+                tts = self.service.tts
+
                 def resolver(entry: dict[str, Any]) -> Any:
-                    return self.service.audio_for(entry["id"], model, voice)
+                    if speed == 1.0 and audio_file(entry, self.service.data_dir) is None:
+                        return self.service.audio_for(entry["id"], model, voice)
+                    return tts.synthesize(entry["thai"], model, voice, speed)
 
                 path, warnings = export_apkg(
                     entries, self.service.data_dir, out,
-                    audio_resolver=resolver if self.service.tts else None,
+                    audio_resolver=resolver if tts else None,
+                    regenerate_audio=True,
                 )
             else:
                 path, warnings = export_csv(entries, out), []
@@ -196,6 +209,7 @@ def build_vocabulary_tab(
 
     ids = gr.State(data0.ids)
     selected = gr.State(None)  # the id in the form; None for a new entry
+    export_shown = gr.State(False)
 
     with gr.Row(equal_height=True):
         search = gr.Textbox(
@@ -203,6 +217,23 @@ def build_vocabulary_tab(
         )
         tag = gr.Dropdown(handlers.tag_choices(), value=ALL_TAGS, label="Tag", scale=2)
         monastic = gr.Checkbox(label="Monastic terms only", scale=1)
+        export_toggle = gr.Button(
+            EXPORT_SHOW, size="sm", scale=0, min_width=110, elem_classes=["export-toggle"]
+        )
+
+    prefs = practice.handlers.preferences()
+    with gr.Group(visible=False, elem_classes=["vocab-export"]) as export_panel:
+        with gr.Row(equal_height=True):
+            scope = gr.Radio([SCOPE_ALL, SCOPE_FILTER], value=SCOPE_ALL, label="Export")
+            export_tts = tts_options(
+                prefs["tts_model"], prefs["voice"], settings.TTS_SPEED_DEFAULT,
+                "Audio speed",
+            )
+        with gr.Row():
+            apkg_btn = gr.Button("Export .apkg (Anki, with audio)", variant="primary")
+            csv_btn = gr.Button("Export CSV")
+        export_status = gr.Markdown("")
+        export_file = gr.File(label="Download", interactive=False)
 
     table = gr.Dataframe(
         value=data0.rows,
@@ -249,14 +280,6 @@ def build_vocabulary_tab(
     status = gr.Markdown("")
     player = gr.Audio(label="Vocabulary audio", interactive=False, autoplay=True)
     speed_buttons()
-
-    with gr.Accordion("Export", open=True, elem_classes=["vocab-export"]):
-        with gr.Row(equal_height=True):
-            scope = gr.Radio([SCOPE_ALL, SCOPE_FILTER], value=SCOPE_ALL, label="Export", scale=2)
-            apkg_btn = gr.Button("Export .apkg (Anki, with audio)", scale=1)
-            csv_btn = gr.Button("Export CSV", scale=1)
-        export_status = gr.Markdown("")
-        export_file = gr.File(label="Download", interactive=False)
 
     tts_inputs = [practice.tts_model, practice.voice]
     filters = [search, tag, monastic]
@@ -357,15 +380,26 @@ def build_vocabulary_tab(
         on_play, inputs=[selected, *tts_inputs, *form_inputs], outputs=[player, status]
     )
 
-    def on_export(kind, scope_value, search_value, tag_value, monastic_value, model, voice_value):
+    def on_toggle_export(shown):
+        shown = not shown
+        return shown, gr.update(visible=shown), EXPORT_HIDE if shown else EXPORT_SHOW
+
+    export_toggle.click(
+        on_toggle_export, inputs=[export_shown],
+        outputs=[export_shown, export_panel, export_toggle], queue=False,
+    )
+
+    def on_export(kind, scope_value, search_value, tag_value, monastic_value, model,
+                  voice_value, speed_value):
         if kind == EXPORT_APKG:
-            gr.Info("Exporting … missing audio is generated first, which can take a while.")
+            gr.Info("Exporting … audio is generated first, which can take a while.")
         path, info, warning = handlers.export(
-            kind, scope_value, search_value, tag_value, monastic_value, model, voice_value
+            kind, scope_value, search_value, tag_value, monastic_value, model, voice_value,
+            float(speed_value or 1.0),
         )
         return (path if path else None), _status(info, warning)
 
-    export_inputs = [scope, *filters, *tts_inputs]
+    export_inputs = [scope, *filters, *export_tts.inputs]
     apkg_btn.click(
         lambda *a: on_export(EXPORT_APKG, *a), inputs=export_inputs,
         outputs=[export_file, export_status],

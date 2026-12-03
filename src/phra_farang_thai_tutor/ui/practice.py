@@ -679,6 +679,41 @@ def speed_buttons() -> Any:
     return gr.HTML(speed_buttons_html())
 
 
+@dataclass
+class TTSOptions:
+    """A TTS model, voice and speed chosen apart from the Practice settings (for an export
+    or the Generate tab)."""
+
+    model: Any
+    note: Any
+    voice: Any
+    speed: Any
+
+    @property
+    def inputs(self) -> list[Any]:
+        return [self.model, self.voice, self.speed]
+
+
+def tts_options(model: str, voice: str, speed: float, speed_label: str) -> TTSOptions:
+    """Lay out a TTS model dropdown, its install note, a voice dropdown and a speed slider
+    in the current row, and update the voices when the model changes."""
+    note_text = dependency_message(model)
+    model_dd = gr.Dropdown(list(settings.TTS_MODELS), value=model, label="TTS model")
+    voice_dd = gr.Dropdown(voice_choices(model), value=voice, label="Voice")
+    speed_sl = speed_slider(speed, speed_label)
+    note = gr.Markdown(note_text, visible=bool(note_text), elem_classes=["tts-note"])
+
+    def on_model(name: str):
+        text = dependency_message(name)
+        return (
+            gr.update(choices=voice_choices(name), value=default_voice(name)),
+            gr.update(value=text, visible=bool(text)),
+        )
+
+    model_dd.input(on_model, inputs=[model_dd], outputs=[voice_dd, note], queue=False)
+    return TTSOptions(model_dd, note, voice_dd, speed_sl)
+
+
 def error_updates(error: str) -> tuple[Any, Any]:
     """Updates for an error panel's `[panel, box]`. Without an error, leave them as they
     are, so an earlier message stays until the user closes it.

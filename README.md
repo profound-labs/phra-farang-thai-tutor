@@ -14,6 +14,7 @@ house blessing. The partner speaks to you as a monk, and expects you to speak as
 - Type your answer in Thai, English or romanised Thai, or speak it into the microphone.
 - Replies come with corrections of your Thai, suggested replies and keywords.
 - Save keywords to a vocabulary bank and export it to Anki, with audio.
+- Paste a list of Thai words or phrases and make Anki cards from it.
 - Past conversations are kept, and you can write your own conversation scenarios.
 
 The AI partner is **Google Gemini** or **Typhoon** (a Thai-specialised LLM). Both have a free
@@ -149,6 +150,26 @@ extra, multi-GB install: `pip install -e ".[khanomtan]"`.
 The **Vocabulary** tab lists your saved words. Search in Thai, romanisation or English, or
 filter by tag or monastic terms. Click a row to edit it, add tags (comma-separated), hear it
 or delete it. **Add new** clears the form for a word of your own; click **Save** to keep it.
+Click **⤓ Export** beside the filters to export the list (see [Export to Anki](#5-export-to-anki)).
+
+### Generate
+
+The **Generate** tab makes Anki cards from a list you paste: Thai words or phrases, one per
+line. Under **Generate**, tick what each card should get:
+
+- **Transliteration** and **Translation**, from the AI partner chosen in **☰ Settings**
+  (this needs its API key).
+- **Audio**, with the TTS model, voice and speed chosen on this tab.
+
+Click **Generate**. The cards appear in a table, where you can correct any cell before
+exporting; click a row to hear it. Then name the **Anki deck** and click **Export .apkg
+(Anki)**. Untick everything but **Audio** to make audio cards for the Thai alone. The cards
+are not added to your vocabulary.
+
+In Anki, the cards have their own note type, *Phra Farang Thai (generated)*, with the fields
+Thai, Transliteration, Translation and Audio. Each makes a Thai → Translation card, and a
+Translation → Thai card if it has a translation. Importing the same Thai again updates its
+card.
 
 ### History
 
@@ -186,11 +207,13 @@ folder path, in the shell or in `.env`.
 
 ## 5. Export to Anki
 
-At the bottom of the **Vocabulary** tab, under **Export**, choose **All entries** or
-**Current filter** (the search, tag and monastic filters above the table), then:
+On the **Vocabulary** tab, click **⤓ Export** beside the filters to show the export options.
+Choose **All entries** or **Current filter** (the search, tag and monastic filters), and the
+**TTS model**, **Voice** and **Audio speed** for the audio in the export, then:
 
-- **Export .apkg (Anki, with audio)**, then download the file. Missing audio is made first,
-  with the voice chosen in the Practice tab, so this can take a while.
+- **Export .apkg (Anki, with audio)**, then download the file. The audio is spoken with the
+  chosen voice and speed first, so this can take a while the first time; it is kept, so
+  exporting again is quick. The words' own audio in the app is not changed.
 - **Export CSV**, for a spreadsheet. It has no audio.
 
 A copy of each export stays in the `exports/` folder.

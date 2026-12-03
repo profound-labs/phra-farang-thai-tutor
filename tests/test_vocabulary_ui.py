@@ -177,3 +177,31 @@ def test_export_nothing_and_tts_failure(storage, tmp_data_dir):
     path, info, warning = h.export(EXPORT_APKG, SCOPE_ALL, model="fastthaig2p")
     assert path and info
     assert "without audio" in warning and "no model" in warning
+
+
+def test_export_apkg_uses_the_chosen_voice_and_speed(handlers, storage, tmp_data_dir):
+    from phra_farang_thai_tutor.ui.vocabulary import EXPORT_APKG, SCOPE_ALL
+
+    vocab_id, _ = storage.add_vocab({"thai": "สาธุ"})
+    handlers.save(vocab_id, _fields(thai="สาธุ"), "makham", "newvoice_male")
+    stored = storage.get_vocab(vocab_id)["audio_path"]
+    tts = handlers.service.tts
+    tts.calls.clear()
+    path, _info, warning = handlers.export(
+        EXPORT_APKG, SCOPE_ALL, model="makham", voice="newvoice_female", speed=0.5
+    )
+    assert path and warning == ""
+    assert tts.calls == [("สาธุ", "makham", "newvoice_female", 0.5)]
+    # The entry keeps its own audio.
+    assert storage.get_vocab(vocab_id)["audio_path"] == stored
+
+
+def test_export_apkg_falls_back_to_stored_audio(storage, tmp_data_dir):
+    from phra_farang_thai_tutor.ui.vocabulary import EXPORT_APKG, SCOPE_ALL
+
+    tts = FakeTTS(tmp_data_dir / "audio")
+    h = VocabularyHandlers(_config(tmp_data_dir), storage, tts)
+    h.save(None, _fields(thai="สาธุ"), "makham", None)
+    tts.fail = "no model"
+    path, _info, warning = h.export(EXPORT_APKG, SCOPE_ALL, model="makham", speed=0.5)
+    assert path and warning == ""

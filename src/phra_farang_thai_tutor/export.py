@@ -1,4 +1,5 @@
 """Export the vocabulary bank: an Anki `.apkg` package with audio (genanki), and CSV.
+Also the Generate tab's cards, as an `.apkg` with their own note type.
 
 The note type and deck have fixed ids (`settings.ANKI_MODEL_ID`, `ANKI_DECK_ID`) and each
 note's GUID comes from its Thai text, so importing a newer export into Anki updates the
@@ -8,6 +9,7 @@ existing notes instead of duplicating them.
 from __future__ import annotations
 
 import csv
+import hashlib
 import html
 import logging
 import re
@@ -129,21 +131,33 @@ def _field(value: Any) -> str:
 
 
 def _audio_for(
-    entry: dict[str, Any], data_dir: str | Path, audio_resolver: AudioResolver | None
+    entry: dict[str, Any],
+    data_dir: str | Path,
+    audio_resolver: AudioResolver | None,
+    regenerate: bool = False,
 ) -> tuple[Path | None, str]:
-    """The entry's audio file, made by `audio_resolver` if missing. `(path, warning)`."""
-    path = audio_file(entry, data_dir)
-    if path is not None:
-        return path, ""
+    """The entry's audio file and a warning, `(path, warning)`.
+
+    The stored file is used if there is one, and `audio_resolver` makes it if not. With
+    `regenerate`, the resolver is asked first (e.g. for another voice or speed) and the
+    stored file is only the fallback when it fails.
+    """
+    stored = audio_file(entry, data_dir)
+    if stored is not None and not (regenerate and audio_resolver is not None):
+        return stored, ""
     if audio_resolver is None:
         return None, f"{entry['thai']}: no audio file"
     try:
         resolved = audio_resolver(entry)
     except Exception as e:  # a TTS failure must not stop the export
         logger.warning("Audio for %r failed: %s", entry.get("thai"), e)
+        if stored is not None:
+            return stored, ""
         return None, f"{entry['thai']}: no audio ({e})"
     if resolved and Path(resolved).is_file():
         return Path(resolved), ""
+    if stored is not None:
+        return stored, ""
     return None, f"{entry['thai']}: no audio file"
 
 
@@ -152,9 +166,13 @@ def export_apkg(
     data_dir: str | Path,
     out_path: str | Path,
     audio_resolver: AudioResolver | None = None,
+    regenerate_audio: bool = False,
 ) -> tuple[Path, list[str]]:
     """Write the entries as an Anki package. Returns `(path, warnings)`; an entry whose
-    audio can't be found or made is exported without audio and named in the warnings."""
+    audio can't be found or made is exported without audio and named in the warnings.
+
+    With `regenerate_audio`, every entry's audio comes from `audio_resolver` (the stored
+    file is the fallback), so the export can use another voice or speed."""
     import genanki
 
     model = build_anki_model()
@@ -165,7 +183,7 @@ def export_apkg(
     for entry in entries:
         if not (entry.get("thai") or "").strip():
             continue
-        audio, warning = _audio_for(entry, data_dir, audio_resolver)
+        audio, warning = _audio_for(entry, data_dir, audio_resolver, regenerate_audio)
         if warning:
             warnings.append(warning)
         sound = ""
@@ -189,12 +207,103 @@ def export_apkg(
             )
         )
 
+    return _write_package(deck, media, out_path), warnings
+
+
+def _write_package(deck: Any, media: dict[str, Path], out_path: str | Path) -> Path:
+    import genanki
+
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     package = genanki.Package(deck)
     package.media_files = [str(p) for p in media.values()]
     package.write_to_file(str(out))
-    return out, warnings
+    return out
+
+
+# --- the Generate tab's cards ---------------------------------------------------------
+
+GENERATED_FIELDS = ["Thai", "Transliteration", "Translation", "Audio"]
+
+GENERATED_THAI_FRONT = {
+    "name": "Thai → Translation",
+    "qfmt": '<div class="thai">{{Thai}}</div>{{Audio}}',
+    "afmt": (
+        '{{FrontSide}}<hr id=answer>'
+        '<div class="romanisation">{{Transliteration}}</div>'
+        '<div class="english">{{Translation}}</div>'
+    ),
+}
+
+# Anki makes no card whose front is empty, so cards without a translation get only the
+# Thai → Translation card.
+GENERATED_TRANSLATION_FRONT = {
+    "name": "Translation → Thai",
+    "qfmt": '<div class="english">{{Translation}}</div>',
+    "afmt": (
+        '{{FrontSide}}<hr id=answer>'
+        '<div class="thai">{{Thai}}</div>'
+        '<div class="romanisation">{{Transliteration}}</div>'
+        "{{Audio}}"
+    ),
+}
+
+
+def build_generated_model() -> Any:
+    import genanki
+
+    return genanki.Model(
+        settings.GENERATED_ANKI_MODEL_ID,
+        settings.GENERATED_ANKI_MODEL_NAME,
+        fields=[{"name": name} for name in GENERATED_FIELDS],
+        templates=[GENERATED_THAI_FRONT, GENERATED_TRANSLATION_FRONT],
+        css=ANKI_CSS,
+    )
+
+
+def deck_id_for(name: str) -> int:
+    """A stable Anki deck id for a deck name (genanki needs one; 2^30 .. 2^31)."""
+    digest = hashlib.sha1(name.strip().encode("utf-8")).digest()
+    return (1 << 30) + int.from_bytes(digest[:4], "big") % (1 << 30)
+
+
+def generated_guid(thai: str) -> str:
+    """Stable, and apart from the vocabulary notes' GUIDs."""
+    import genanki
+
+    return genanki.guid_for("generated", thai.strip())
+
+
+def export_generated_apkg(
+    cards: list[dict[str, Any]],
+    out_path: str | Path,
+    deck_name: str = "",
+) -> Path:
+    """Write the Generate tab's cards as an Anki package.
+
+    Each card is a dict with `thai`, `romanisation`, `english` and `audio` (a path or
+    None); empty fields stay empty. Cards without Thai are skipped.
+    """
+    import genanki
+
+    name = (deck_name or "").strip() or settings.GENERATED_DECK_NAME
+    model = build_generated_model()
+    deck = genanki.Deck(deck_id_for(name), name)
+    media: dict[str, Path] = {}
+    for card in cards:
+        thai = (card.get("thai") or "").strip()
+        if not thai:
+            continue
+        sound = ""
+        audio = card.get("audio")
+        if audio and Path(audio).is_file():
+            path = Path(audio)
+            media.setdefault(path.name, path.resolve())
+            sound = f"[sound:{path.name}]"
+        fields = [_field(thai), _field(card.get("romanisation")), _field(card.get("english")),
+                  sound]
+        deck.add_note(genanki.Note(model=model, fields=fields, guid=generated_guid(thai)))
+    return _write_package(deck, media, out_path)
 
 
 def export_csv(entries: list[dict[str, Any]], out_path: str | Path) -> Path:

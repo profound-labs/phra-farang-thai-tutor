@@ -66,3 +66,17 @@ class ChatMessage(_NFCMixin):
 
     role: Literal["user", "assistant"]
     text: str
+
+
+class GlossItem(_NFCMixin):
+    """One line of the Generate tab: a Thai word or phrase with its romanisation and English."""
+
+    thai: str = ""
+    romanisation: str = ""
+    english: str = ""
+
+
+class GlossList(_NFCMixin):
+    """The LLM's reply on the Generate tab."""
+
+    items: list[GlossItem] = []

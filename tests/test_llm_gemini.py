@@ -140,6 +140,17 @@ class TestGeminiGenerate:
         assert config.response_mime_type == "application/json"
         assert config.response_schema is TurnResult
 
+    def test_other_response_schema(self):
+        from phra_farang_thai_tutor.models import GlossList
+
+        client = FakeClient()
+        client.models.response = FakeResponse(text='{"items": []}')
+        prov = _provider(client)
+
+        assert prov.generate(model="m", system_prompt="S", history=[], user_text="[]",
+                             response_schema=GlossList) == {"items": []}
+        assert client.models.calls[0]["config"].response_schema is GlossList
+
     def test_parsed_response_used(self):
         """When ``response.parsed`` is a dict, it is returned directly."""
         client = FakeClient()

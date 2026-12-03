@@ -232,3 +232,50 @@ class TestFriendlyError:
         err = LLMError(kind="other", user_message="Something went wrong.")
         msg = friendly_error(err)
         assert "Something went wrong." in msg
+
+
+# ---------------------------------------------------------------------------
+# generate_json
+# ---------------------------------------------------------------------------
+
+
+class SchemaProvider(FakeProvider):
+    """A FakeProvider that records the request, including `response_schema`."""
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.requests: list[dict[str, Any]] = []
+
+    def generate(self, **kwargs):
+        self.requests.append(kwargs)
+        return super().generate(**{k: v for k, v in kwargs.items() if k != "response_schema"})
+
+
+class TestGenerateJson:
+    def test_stateless_request_with_schema(self):
+        from phra_farang_thai_tutor.llm import generate_json
+
+        prov = SchemaProvider(['```json\n{"items": []}\n```'])
+        _inject_provider("typhoon", prov)
+        schema = object()
+        out = generate_json("typhoon", "m", "SYS", "[]", keys={"typhoon": "fake-key"},
+                            response_schema=schema)
+        assert out == {"items": []}
+        req = prov.requests[0]
+        assert req["history"] == [] and req["user_text"] == "[]"
+        assert req["response_schema"] is schema
+
+    def test_retries_once_then_raises(self):
+        from phra_farang_thai_tutor.llm import generate_json
+
+        prov = SchemaProvider(["not json", {"items": []}])
+        _inject_provider("typhoon", prov)
+        assert generate_json("typhoon", "m", "S", "[]", keys={"typhoon": "fake-key"}) == {
+            "items": []
+        }
+        assert prov.requests[1]["retry_hint"]
+
+        _inject_provider("typhoon", SchemaProvider(["nope", "still nope"]))
+        with pytest.raises(LLMError) as err:
+            generate_json("typhoon", "m", "S", "[]", keys={"typhoon": "fake-key"})
+        assert err.value.kind == "bad_response"

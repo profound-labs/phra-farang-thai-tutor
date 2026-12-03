@@ -82,8 +82,13 @@ class TyphoonProvider:
         user_text: str | None = None,
         audio_path: str | None = None,
         retry_hint: str | None = None,
+        response_schema: Any = None,
     ) -> str:
-        """Send the conversation to Typhoon and return the raw response text."""
+        """Send the conversation to Typhoon and return the raw response text.
+
+        Typhoon has no JSON mode, so `response_schema` is ignored: the system prompt
+        describes the JSON instead.
+        """
         if audio_path:
             raise LLMError(
                 kind="unsupported",
