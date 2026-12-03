@@ -57,6 +57,11 @@ will be kept after the runtime is reset.
 
 Next time, open the notebook again and run both cells. The secrets are remembered.
 
+**To update the app** while the notebook is still connected, open the **Runtime** menu in the
+menu bar at the top of the page and choose **Disconnect and delete runtime**, then run both
+cells again. Stopping and re-running a cell is not enough: the
+running notebook keeps the version it started with.
+
 ## 2b. Run it on your own computer
 
 You need **Python 3.11 or newer** and **git**. Check with `python3 --version`.
