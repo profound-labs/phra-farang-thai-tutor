@@ -1,27 +1,38 @@
-"""The Generate tab: paste Thai words or phrases, one per line, and make Anki cards.
+"""The Generate tab: paste Thai words or phrases, one per line, or upload a TSV file, and
+make Anki cards.
 
 The transliteration and translation come from the LLM chosen in Settings; the audio from
 the TTS model, voice and speed chosen on this tab. The cards are shown in an editable
-table, and the export reads that table, so a translation can be fixed before exporting. The cards' parts get the inline
-CSS set under "Card styles" (shared with the Vocabulary export).
+table, and the export reads that table, so a translation can be fixed before exporting.
+An uploaded file fills the table as it is; Generate then fills in the empty cells of the
+fields ticked (or replaces them all, if asked). The cards' parts get the inline CSS set
+under "Card styles" (shared with the Vocabulary export).
 `GenerateHandlers` holds the logic without Gradio components, for the tests.
 """
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import gradio as gr
 
 from phra_farang_thai_tutor import settings
-from phra_farang_thai_tutor.export import export_generated_apkg, export_path
+from phra_farang_thai_tutor.export import (
+    export_generated_apkg,
+    export_generated_tsv,
+    export_path,
+)
 from phra_farang_thai_tutor.generate import (
     TABLE_HEADERS,
+    GeneratedCard,
     cards_from_rows,
+    cards_from_table,
     generate_cards,
     make_audio,
     parse_lines,
+    parse_tsv,
 )
 from phra_farang_thai_tutor.llm import generate_json
 from phra_farang_thai_tutor.ui.practice import (
@@ -44,6 +55,7 @@ FIELD_AUDIO = "Audio"
 FIELD_CHOICES = [FIELD_ROMANISATION, FIELD_ENGLISH, FIELD_AUDIO]
 
 MAX_WARNINGS_SHOWN = 5
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
 def _summary(warnings: list[str]) -> str:
@@ -69,6 +81,33 @@ class GenerateHandlers:
         self.tts = tts
         self.llm = llm
 
+    def load_tsv(self, path: str | None) -> tuple[list[list[str]] | None, str]:
+        """`(table rows, status)` for an uploaded TSV file; rows is None when the file
+        could not be read, so the table is left as it was."""
+        if not path:
+            return None, ""
+        name = Path(path).name
+        try:
+            data = Path(path).read_bytes()
+        except OSError as e:
+            return None, _status(error=f"Couldn't read {name}: {e}")
+        if len(data) > MAX_UPLOAD_BYTES:
+            return None, _status(error=f"{name} is too large (over 5 MB).")
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return None, _status(error=f"{name} is not UTF-8 text. Save it as UTF-8 "
+                                 "tab-separated text and upload it again.")
+        imported = parse_tsv(text)
+        if imported.error:
+            return None, _status(error=f"{name}: {imported.error}")
+        info = (f"Loaded {len(imported.rows)} rows from {name} (columns: "
+                f"{', '.join(imported.columns)}). Tick what to generate, then click "
+                "Generate to fill in the empty cells.")
+        warnings = ([f"Ignored the columns: {', '.join(imported.ignored)}"]
+                    if imported.ignored else None)
+        return imported.rows, _status(info, warnings)
+
     def generate(
         self,
         text: str,
@@ -78,22 +117,33 @@ class GenerateHandlers:
         tts_model: str,
         voice: str | None,
         speed: float,
+        rows: Any = None,
+        replace: bool = False,
     ) -> tuple[list[list[str]], str]:
-        """`(table rows, status)` for the pasted lines."""
+        """`(table rows, status)` for the pasted lines or, when none are pasted, the
+        table's rows (an uploaded file, or cards made before): their empty cells of the
+        fields ticked are filled in, or all of them if `replace`."""
         lines = parse_lines(text)
-        if not lines:
-            return [], _status(error="Paste some Thai words or phrases first, one per line.")
+        cards = [GeneratedCard(thai) for thai in lines] or cards_from_table(_rows(rows))
+        if not cards:
+            return [], _status(error="Paste some Thai words or phrases first, one per "
+                               "line, or upload a TSV file.")
         fields = list(fields or [])
         want_rom = FIELD_ROMANISATION in fields
         want_en = FIELD_ENGLISH in fields
-        if (want_rom or want_en) and not self.config.keys.get(provider):
+        needs_llm = any(
+            (want_rom and (replace or not c.romanisation))
+            or (want_en and (replace or not c.english))
+            for c in cards
+        )
+        if needs_llm and not self.config.keys.get(provider):
             label = settings.PROVIDER_LABELS.get(provider, provider)
-            return [[thai, "", "", ""] for thai in lines], _status(
+            return [c.row() for c in cards], _status(
                 error=f"No {label} API key: the transliteration and translation need the "
                 "LLM chosen in Settings."
             )
         result = generate_cards(
-            lines,
+            cards,
             want_romanisation=want_rom,
             want_english=want_en,
             want_audio=FIELD_AUDIO in fields,
@@ -105,8 +155,16 @@ class GenerateHandlers:
             voice=voice,
             speed=float(speed or 1.0),
             llm=self.llm,
+            replace=bool(replace),
         )
-        info = f"Made {len(result.cards)} cards. Check them below, then export."
+        info = f"Made {len(result.cards)} cards"
+        filled = [f"{n} {label}{'' if n == 1 else 's'}" for n, label in (
+            (result.filled.get("romanisation", 0), "transliteration"),
+            (result.filled.get("english", 0), "translation"),
+        ) if n]
+        if not lines and (want_rom or want_en):  # filled in a table
+            info += f", with {' and '.join(filled) or 'nothing'} filled in"
+        info += ". Check them below, then export."
         return [c.row() for c in result.cards], _status(info, result.warnings, result.error)
 
     def play_row(
@@ -156,6 +214,22 @@ class GenerateHandlers:
             return None, _status(error=f"Export failed: {e}")
         return str(path), _status(f"Exported {len(cards)} cards to {path}", warnings)
 
+    def export_tsv(self, rows: Any) -> tuple[str | None, str]:
+        """`(path, status)` of the table as a TSV file (no audio), which can be
+        uploaded again later."""
+        cards = [
+            {"thai": c.thai, "romanisation": c.romanisation, "english": c.english}
+            for c in cards_from_table(_rows(rows))
+        ]
+        if not cards:
+            return None, _status(error="Nothing to export: generate some cards first.")
+        try:
+            path = export_generated_tsv(cards, export_path(self.config.exports_dir, "tsv"))
+        except Exception as e:  # report, don't crash the UI
+            logger.warning("TSV export failed: %s", e)
+            return None, _status(error=f"Export failed: {e}")
+        return str(path), _status(f"Exported {len(cards)} rows to {path}")
+
 
 def _rows(value: Any) -> list[list[Any]]:
     """The Dataframe's value as a list of rows (it may be a pandas DataFrame)."""
@@ -175,8 +249,9 @@ def build_generate_tab(
     prefs = practice.handlers.preferences()
 
     gr.Markdown(
-        "Paste Thai words or phrases, one per line. The transliteration and translation "
-        "come from the LLM chosen in Settings."
+        "Paste Thai words or phrases, one per line, or upload a TSV file with a Thai "
+        "column (and Transliteration and Translation columns, if you have them). The "
+        "transliteration and translation come from the LLM chosen in Settings."
     )
     lines = gr.Textbox(
         label="Thai words or phrases",
@@ -184,7 +259,18 @@ def build_generate_tab(
         lines=8,
         elem_classes=["thai-input"],
     )
+    upload = gr.File(
+        label="…or upload a TSV file (tab-separated: Thai, Transliteration, Translation)",
+        file_types=[".tsv", ".txt"],
+        type="filepath",
+        height=90,
+    )
     fields = gr.CheckboxGroup(FIELD_CHOICES, value=FIELD_CHOICES, label="Generate")
+    replace = gr.Checkbox(
+        value=False,
+        label="Replace the transliterations and translations already in the table",
+        info="Unticked, Generate only fills in the empty cells.",
+    )
     with gr.Row(equal_height=True):
         audio_opts = tts_options(
             prefs["tts_model"], prefs["voice"], settings.TTS_SPEED_DEFAULT, "Audio speed"
@@ -205,20 +291,33 @@ def build_generate_tab(
     with gr.Row(equal_height=True):
         deck = gr.Textbox(value=settings.GENERATED_DECK_NAME, label="Anki deck", scale=3)
         export_btn = gr.Button("Export .apkg (Anki)", variant="primary", scale=1)
+        export_tsv_btn = gr.Button("Export .tsv", scale=1)
     export_styles = anki_style_options(practice.handlers.anki_styles)
     if tab is not None:
         tab.select(**export_styles.refresh)
     export_status = gr.Markdown("")
     export_file = gr.File(label="Download", interactive=False)
 
-    def on_generate(text, field_values, provider, model, tts_model, voice, speed):
+    def on_upload(path):
+        rows, message = handlers.load_tsv(path)
+        if rows is None:
+            return gr.update(), message, gr.update()
+        # Clear the pasted lines, so that Generate works on the uploaded rows.
+        return rows, message, ""
+
+    upload.upload(on_upload, inputs=[upload], outputs=[table, status, lines])
+
+    def on_generate(text, rows, field_values, replace_values, provider, model,
+                    tts_model, voice, speed):
         if FIELD_AUDIO in (field_values or []) and tts is not None:
             gr.Info("Generating … the TTS model loads on first use, which can take a while.")
-        return handlers.generate(text, field_values, provider, model, tts_model, voice, speed)
+        return handlers.generate(text, field_values, provider, model, tts_model, voice,
+                                 speed, rows=rows, replace=replace_values)
 
     generate_btn.click(
         on_generate,
-        inputs=[lines, fields, practice.provider, practice.model, *audio_opts.inputs],
+        inputs=[lines, table, fields, replace, practice.provider, practice.model,
+                *audio_opts.inputs],
         outputs=[table, status],
     )
 
@@ -241,5 +340,8 @@ def build_generate_tab(
         on_export,
         inputs=[table, fields, deck, *audio_opts.inputs, *export_styles.inputs],
         outputs=[export_file, export_status],
+    )
+    export_tsv_btn.click(
+        handlers.export_tsv, inputs=[table], outputs=[export_file, export_status]
     )
     return handlers

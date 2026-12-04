@@ -361,3 +361,22 @@ def export_csv(entries: list[dict[str, Any]], out_path: str | Path) -> Path:
                 (e.get("created_at") or "")[:10],
             ])
     return out
+
+
+GENERATED_TSV_HEADERS = ["Thai", "Transliteration", "Translation"]
+
+
+def export_generated_tsv(cards: list[dict[str, Any]], out_path: str | Path) -> Path:
+    """The Generate tab's cards as UTF-8 tab-separated text, with a header row that the
+    tab's upload reads back. No audio; cards without Thai are skipped."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, delimiter="\t", lineterminator="\n")
+        writer.writerow(GENERATED_TSV_HEADERS)
+        for card in cards:
+            thai = (card.get("thai") or "").strip()
+            if thai:
+                writer.writerow([thai, card.get("romanisation") or "",
+                                 card.get("english") or ""])
+    return out

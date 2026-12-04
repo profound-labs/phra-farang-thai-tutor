@@ -12,19 +12,26 @@ import pytest
 
 from phra_farang_thai_tutor import settings
 from phra_farang_thai_tutor.config import Config
-from phra_farang_thai_tutor.export import deck_id_for, export_generated_apkg
+from phra_farang_thai_tutor.export import (
+    deck_id_for,
+    export_generated_apkg,
+    export_generated_tsv,
+)
 from phra_farang_thai_tutor.generate import (
+    GeneratedCard,
     cards_from_rows,
     generate_cards,
     gloss,
     gloss_system_prompt,
     parse_lines,
+    parse_tsv,
 )
 from phra_farang_thai_tutor.llm import LLMError
 from phra_farang_thai_tutor.ui.generate import (
     FIELD_AUDIO,
     FIELD_CHOICES,
     FIELD_ENGLISH,
+    FIELD_ROMANISATION,
     GenerateHandlers,
 )
 
@@ -282,3 +289,140 @@ def test_handlers_export_uses_the_styles(tmp_data_dir, tmp_path):
                              {"thai": "color: blue"})
     notes, _media, _decks = _notes(Path(path), tmp_path)
     assert notes == [['<div style="color: blue">สาธุ</div>', "", "", ""]]
+
+
+# --- TSV upload and filling in ----------------------------------------------------
+
+
+def test_parse_tsv_with_a_header_in_any_order():
+    text = ("\ufeffTranslation\tNotes\tthai\tRomanization\n"
+            "well said\tx\tสาธุ\tsā-thú\n"
+            "\t\tข้าว\t\n"
+            "\t\t\t\n"
+            "no thai\t\t\t\n")
+    imported = parse_tsv(text)
+    assert imported.error == ""
+    assert imported.rows == [["สาธุ", "sā-thú", "well said", ""], ["ข้าว", "", "", ""]]
+    assert imported.columns == ["Thai", "Transliteration", "Translation"]
+    assert imported.ignored == ["Notes"]
+
+
+def test_parse_tsv_header_without_a_thai_column_name():
+    imported = parse_tsv("Word list\tEnglish\nสาธุ\twell said\n")
+    assert imported.rows == [["สาธุ", "", "well said", ""]]
+
+
+def test_parse_tsv_without_a_header_goes_by_content_then_order():
+    imported = parse_tsv("#separator:tab\n#html:false\nสาธุ\tsā-thú\twell said\n")
+    assert imported.rows == [["สาธุ", "sā-thú", "well said", ""]]
+    # One other column: accented letters make it the transliteration ...
+    assert parse_tsv("สาธุ\tsā-thú\nข้าว\tkhâao\n").rows[0] == ["สาธุ", "sā-thú", "", ""]
+    # ... and plain English the translation, wherever the Thai is.
+    assert parse_tsv("rice\tข้าว\n").rows == [["ข้าว", "", "rice", ""]]
+    assert parse_tsv("สาธุ\nข้าว\n").rows == [["สาธุ", "", "", ""], ["ข้าว", "", "", ""]]
+
+
+def test_parse_tsv_errors():
+    assert parse_tsv("").error
+    assert "No column of Thai" in parse_tsv("a\tb\nc\td\n").error
+    assert "no rows with Thai" in parse_tsv("Thai\tTranslation\n").error
+
+
+def test_generate_fills_only_the_empty_cells(tmp_path):
+    llm = FakeLLM()
+    cards = [GeneratedCard("สาธุ", "sā-thú", "well said"),
+             GeneratedCard("ข้าว", "", "rice"),
+             GeneratedCard("น้ำ", "", "")]
+    result = _generate(cards, llm, None, want_audio=False)
+    assert llm.calls == [["ข้าว", "น้ำ"]]
+    assert [c.row() for c in result.cards] == [
+        ["สาธุ", "sā-thú", "well said", ""],
+        ["ข้าว", "rom:ข้าว", "rice", ""],
+        ["น้ำ", "rom:น้ำ", "en:น้ำ", ""],
+    ]
+    assert result.filled == {"romanisation": 2, "english": 1}
+
+
+def test_generate_with_nothing_missing_never_asks_the_llm(tmp_path):
+    llm = FakeLLM()
+    result = _generate([GeneratedCard("สาธุ", "a", "b")], llm, FakeTTS(tmp_path / "a"))
+    assert llm.calls == [] and result.cards[0].row() == ["สาธุ", "a", "b", "✓"]
+
+
+def test_generate_replace_only_the_fields_ticked():
+    cards = [GeneratedCard("สาธุ", "old", "kept")]
+    result = _generate(cards, FakeLLM(), None, want_english=False, want_audio=False,
+                       replace=True)
+    assert result.cards[0].row() == ["สาธุ", "rom:สาธุ", "kept", ""]
+
+
+def test_generate_llm_failure_keeps_the_cells():
+    llm = FakeLLM(error=LLMError("rate_limit", "Slow down."))
+    result = _generate([GeneratedCard("สาธุ", "old", "")], llm, None, want_audio=False,
+                       replace=True)
+    assert result.error == "Slow down."
+    assert result.cards[0].row() == ["สาธุ", "old", "", ""]
+
+
+def test_export_generated_tsv_round_trips(tmp_path):
+    out = export_generated_tsv(
+        [{"thai": "สาธุ", "romanisation": "sā-thú", "english": "well said"},
+         {"thai": " ", "romanisation": "x", "english": "y"},
+         {"thai": "ข้าว", "romanisation": None, "english": "rice"}],
+        tmp_path / "x.tsv",
+    )
+    text = out.read_text(encoding="utf-8")
+    assert text.splitlines()[0] == "Thai\tTransliteration\tTranslation"
+    assert parse_tsv(text).rows == [["สาธุ", "sā-thú", "well said", ""],
+                                    ["ข้าว", "", "rice", ""]]
+
+
+def test_handlers_upload_then_fill_in(tmp_data_dir, tmp_path):
+    llm = FakeLLM()
+    h = GenerateHandlers(_config(tmp_data_dir), None, llm)
+    path = tmp_path / "words.tsv"
+    path.write_text("Thai\tTranslation\tTags\nสาธุ\twell said\tx\nข้าว\t\t\n",
+                    encoding="utf-8")
+    rows, status = h.load_tsv(str(path))
+    assert rows == [["สาธุ", "", "well said", ""], ["ข้าว", "", "", ""]]
+    assert "Loaded 2 rows from words.tsv" in status and "Thai, Translation" in status
+    assert "Ignored the columns: Tags" in status
+
+    rows, status = h.generate("", [FIELD_ROMANISATION, FIELD_ENGLISH], "typhoon",
+                              "default", "makham", None, 1.0, rows=rows)
+    assert rows == [["สาธุ", "rom:สาธุ", "well said", ""],
+                    ["ข้าว", "rom:ข้าว", "en:ข้าว", ""]]
+    assert "2 transliterations and 1 translation filled in" in status
+
+    path, status = h.export_tsv(rows)
+    assert path.endswith(".tsv") and "Exported 2 rows" in status
+
+
+def test_handlers_pasted_lines_win_over_the_table(tmp_data_dir):
+    h = GenerateHandlers(_config(tmp_data_dir), None, FakeLLM())
+    rows, _status = h.generate("น้ำ", [FIELD_ENGLISH], "typhoon", "default", "makham",
+                               None, 1.0, rows=[["สาธุ", "", "", ""]])
+    assert rows == [["น้ำ", "", "en:น้ำ", ""]]
+
+
+def test_handlers_no_key_needed_when_nothing_is_missing(tmp_data_dir):
+    h = GenerateHandlers(_config(tmp_data_dir, typhoon_key=None), None, FakeLLM())
+    rows, status = h.generate("", [FIELD_ENGLISH], "typhoon", "default", "makham", None,
+                              1.0, rows=[["สาธุ", "", "well said", ""]])
+    assert rows == [["สาธุ", "", "well said", ""]] and "⚠" not in status
+    rows, status = h.generate("", [FIELD_ENGLISH], "typhoon", "default", "makham", None,
+                              1.0, rows=[["สาธุ", "", "well said", ""]], replace=True)
+    assert "No Typhoon API key" in status
+
+
+def test_handlers_bad_uploads(tmp_data_dir, tmp_path):
+    h = GenerateHandlers(_config(tmp_data_dir), None, FakeLLM())
+    assert h.load_tsv(None) == (None, "")
+    latin1 = tmp_path / "a.tsv"
+    latin1.write_bytes("caf\xe9\tx".encode("latin-1"))
+    rows, status = h.load_tsv(str(latin1))
+    assert rows is None and "not UTF-8" in status
+    no_thai = tmp_path / "b.tsv"
+    no_thai.write_text("a\tb\n", encoding="utf-8")
+    rows, status = h.load_tsv(str(no_thai))
+    assert rows is None and "No column of Thai" in status

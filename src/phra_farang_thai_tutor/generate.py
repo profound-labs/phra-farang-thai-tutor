@@ -1,13 +1,18 @@
-"""The Generate tab's logic: a pasted list of Thai words or phrases to Anki cards.
+"""The Generate tab's logic: a pasted list of Thai words or phrases, or an uploaded TSV
+file, to Anki cards.
 
-Each line becomes a card with its Thai and, as chosen, a romanisation and an English
-translation (asked of the LLM chosen in Settings, in batches) and audio (from the TTS).
-Free of Gradio, so it can be tested with a fake LLM and a fake TTS.
+Each line or row becomes a card with its Thai and, as chosen, a romanisation and an English
+translation (asked of the LLM chosen in Settings, in batches) and audio (from the TTS). A
+card's romanisation or translation that is already there is kept unless it is to be
+replaced. Free of Gradio, so it can be tested with a fake LLM and a fake TTS.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
+import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -51,6 +56,127 @@ def _nfc(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
+_THAI_RE = re.compile("[\u0e00-\u0e7f]")
+
+# Header names (lower case, without spaces, dashes or underscores) for each field.
+_HEADER_ALIASES = {
+    "thai": {"thai", "ไทย", "ภาษาไทย", "word", "phrase", "thaiword", "thaiphrase"},
+    "romanisation": {
+        "transliteration", "romanisation", "romanization", "romanised", "romanized",
+        "roman", "pronunciation", "phonetic", "phonetics", "reading",
+    },
+    "english": {"translation", "english", "meaning", "gloss", "definition"},
+    "audio": {"audio", "sound"},
+}
+_FIELD_LABELS = {"thai": "Thai", "romanisation": "Transliteration",
+                 "english": "Translation"}
+
+
+def _header_field(cell: str) -> str | None:
+    key = re.sub(r"[\s_\-]+", "", _nfc(cell).strip().lower())
+    for field_name, aliases in _HEADER_ALIASES.items():
+        if key in aliases:
+            return field_name
+    return None
+
+
+def _share(cells: list[str], test: Callable[[str], bool]) -> float:
+    """The share of the non-empty cells that pass `test` (0 if all are empty)."""
+    filled = [c for c in cells if c.strip()]
+    return sum(1 for c in filled if test(c)) / len(filled) if filled else 0.0
+
+
+def _is_thai(cell: str) -> bool:
+    return bool(_THAI_RE.search(cell))
+
+
+def _has_accented_latin(cell: str) -> bool:
+    """Romanisations carry vowel-length and tone marks (ā, á, ǎ, ɔ …); English rarely does."""
+    return any(c.isalpha() and not c.isascii() and not _THAI_RE.match(c) for c in cell)
+
+
+@dataclass
+class TableImport:
+    """An uploaded TSV file read as table rows (`[thai, romanisation, english, ""]`)."""
+
+    rows: list[list[str]]
+    columns: list[str] = field(default_factory=list)  # the fields found, e.g. "Thai"
+    ignored: list[str] = field(default_factory=list)  # the other columns' headers
+    error: str = ""
+
+
+def parse_tsv(text: str) -> TableImport:
+    """Read tab-separated text: one card per row, with a Thai column and, if present,
+    Transliteration and Translation columns.
+
+    A first row of known column names (Thai, Transliteration, Translation and their
+    synonyms, see `_HEADER_ALIASES`) is a header and says which column is which. Without
+    one, the Thai column is the one written in Thai, and the others are taken in the order
+    Transliteration, Translation; a single other column is the transliteration if it is
+    written with accented letters, and the translation if not. Anki's leading `#` lines,
+    empty rows and rows without Thai are skipped; other columns are ignored.
+    """
+    text = (text or "").lstrip("\ufeff")
+    lines = text.splitlines()
+    while lines and (lines[0].startswith("#") or not lines[0].strip()):
+        lines.pop(0)
+    table = [
+        [_nfc(c.strip()) for c in row]
+        for row in csv.reader(io.StringIO("\n".join(lines)), delimiter="\t")
+        if any(c.strip() for c in row)
+    ]
+    if not table:
+        return TableImport([], error="The file has no rows.")
+    width = max(len(r) for r in table)
+    table = [r + [""] * (width - len(r)) for r in table]
+
+    mapping: dict[str, int] = {}
+    ignored: list[str] = []
+    header = [_header_field(c) for c in table[0]]
+    if any(header):
+        for i, field_name in enumerate(header):
+            if field_name and field_name not in mapping:
+                mapping[field_name] = i
+            elif table[0][i]:
+                ignored.append(table[0][i])
+        body = table[1:]
+        if "thai" not in mapping:  # a header without a Thai column: look for one
+            for i in range(width):
+                if i not in mapping.values() and _share([r[i] for r in body], _is_thai) > 0.5:
+                    mapping["thai"] = i
+                    break
+    else:
+        body = table
+        shares = [_share([r[i] for r in body], _is_thai) for i in range(width)]
+        thai_col = next((i for i, share in enumerate(shares) if share > 0.5), None)
+        if thai_col is not None:
+            mapping["thai"] = thai_col
+            others = [i for i in range(width) if i != thai_col
+                      and any(r[i] for r in body)]
+            if len(others) == 1:
+                accented = _share([r[others[0]] for r in body], _has_accented_latin) > 0.5
+                mapping["romanisation" if accented else "english"] = others[0]
+            else:
+                for field_name, i in zip(("romanisation", "english"), others):
+                    mapping[field_name] = i
+
+    if "thai" not in mapping:
+        return TableImport([], error="No column of Thai was found in the file.")
+    mapping.pop("audio", None)  # the audio is made by the TTS, never read from the file
+
+    def cell(row: list[str], field_name: str) -> str:
+        return row[mapping[field_name]] if field_name in mapping else ""
+
+    rows = [
+        [cell(r, "thai"), cell(r, "romanisation"), cell(r, "english"), ""]
+        for r in body if cell(r, "thai")
+    ]
+    if not rows:
+        return TableImport([], error="The file has no rows with Thai.")
+    columns = [label for key, label in _FIELD_LABELS.items() if key in mapping]
+    return TableImport(rows, columns, ignored)
+
+
 def parse_lines(text: str) -> list[str]:
     """The non-empty lines, trimmed and NFC-normalised, without repeats, in order."""
     seen: set[str] = set()
@@ -79,7 +205,20 @@ class GeneratedCard:
 class GenerateResult:
     cards: list[GeneratedCard]
     warnings: list[str] = field(default_factory=list)
-    error: str = ""  # set when the LLM failed; the cards then have no gloss
+    error: str = ""  # set when the LLM failed; the cards then keep what they had
+    filled: dict[str, int] = field(default_factory=dict)  # cells written, by field
+
+
+def card_from_row(row: list[Any] | tuple[Any, ...]) -> GeneratedCard:
+    """A card from a table row (`[thai, romanisation, english, audio]`); the audio cell
+    is ignored, as the audio is made again from the Thai."""
+    cells = [("" if v is None else str(v)) for v in list(row) + [""] * 3]
+    return GeneratedCard(_nfc(cells[0].strip()), cells[1].strip(), cells[2].strip())
+
+
+def cards_from_table(rows: list[list[Any]]) -> list[GeneratedCard]:
+    """The table's rows that have Thai, as cards."""
+    return [card for card in map(card_from_row, rows or []) if card.thai]
 
 
 JsonLLM = Callable[..., dict[str, Any]]
@@ -142,7 +281,7 @@ def make_audio(
 
 
 def generate_cards(
-    lines: list[str],
+    lines: list[str] | list[GeneratedCard],
     *,
     want_romanisation: bool,
     want_english: bool,
@@ -155,27 +294,36 @@ def generate_cards(
     voice: str | None,
     speed: float,
     llm: JsonLLM = generate_json,
+    replace: bool = False,
 ) -> GenerateResult:
-    """The cards for the lines, with the fields asked for.
+    """The cards for the lines (Thai strings, or cards that may already have a
+    romanisation or translation), with the fields asked for.
 
-    An LLM failure is reported in `error` and the audio is still made; a TTS failure is
-    a warning for that line only.
+    A field asked for is filled where it is empty, or on every card if `replace`; the
+    fields not asked for are kept as they are. Only the Thai that needs a field is sent
+    to the LLM. An LLM failure is reported in `error`, the cards keep what they had and
+    the audio is still made; a TTS failure is a warning for that line only.
     """
-    cards = [GeneratedCard(thai) for thai in lines]
+    cards = [GeneratedCard(c) if isinstance(c, str) else c for c in lines]
     result = GenerateResult(cards)
-    if want_romanisation or want_english:
+    need_rom = [c for c in cards if want_romanisation and (replace or not c.romanisation)]
+    need_en = [c for c in cards if want_english and (replace or not c.english)]
+    to_ask = list(dict.fromkeys(c.thai for c in need_rom + need_en))
+    if to_ask:
         try:
-            glosses = gloss(lines, provider, model, keys, llm=llm)
+            glosses = gloss(to_ask, provider, model, keys, llm=llm)
         except LLMError as e:
             result.error = e.user_message
             glosses = {}
-        missing = [c.thai for c in cards if c.thai not in glosses]
+        missing = [thai for thai in to_ask if thai not in glosses]
         if missing and not result.error:
             result.warnings.append("No translation came back for: " + ", ".join(missing))
-        for card in cards:
-            romanisation, english = glosses.get(card.thai, ("", ""))
-            card.romanisation = romanisation if want_romanisation else ""
-            card.english = english if want_english else ""
+        for key, needing, index in (("romanisation", need_rom, 0), ("english", need_en, 1)):
+            for card in needing:
+                value = glosses.get(card.thai, ("", ""))[index]
+                if value:  # an empty or missing answer keeps what the card had
+                    setattr(card, key, value)
+                    result.filled[key] = result.filled.get(key, 0) + 1
     if want_audio:
         for card in cards:
             card.audio, warning = make_audio(tts, card.thai, tts_model, voice, speed)
@@ -200,20 +348,16 @@ def cards_from_rows(
     """
     cards: list[dict[str, Any]] = []
     warnings: list[str] = []
-    for row in rows or []:
-        cells = [("" if v is None else str(v)) for v in list(row) + [""] * 3]
-        thai = _nfc(cells[0].strip())
-        if not thai:
-            continue
+    for card in cards_from_table(rows):
         audio = None
         if want_audio:
-            audio, warning = make_audio(tts, thai, tts_model, voice, speed)
+            audio, warning = make_audio(tts, card.thai, tts_model, voice, speed)
             if warning:
                 warnings.append(warning)
         cards.append({
-            "thai": thai,
-            "romanisation": cells[1].strip(),
-            "english": cells[2].strip(),
+            "thai": card.thai,
+            "romanisation": card.romanisation,
+            "english": card.english,
             "audio": audio,
         })
     return cards, warnings
