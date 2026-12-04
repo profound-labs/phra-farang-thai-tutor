@@ -38,7 +38,7 @@ from phra_farang_thai_tutor.tts import (
     dependency_message,
     voice_choices,
 )
-from phra_farang_thai_tutor.ui import speed_buttons_html
+from phra_farang_thai_tutor.ui import MIC_ELEM_ID, speed_buttons_html
 from phra_farang_thai_tutor.ui.render import (
     render_chat,
     render_keyword_html,
@@ -54,7 +54,6 @@ if TYPE_CHECKING:
 
 NO_KEY_SUFFIX = " (no API key)"
 
-MIC_ELEM_ID = "pftt-mic"
 PRACTICE_ROW_ID = "pftt-practice-row"
 
 # "Send recording" while the microphone is still recording: stop it and send once the

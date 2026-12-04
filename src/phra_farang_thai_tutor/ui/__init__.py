@@ -109,6 +109,93 @@ SPEED_SCRIPT = """
 """ % (json.dumps(PLAYBACK_RATE_KEY), json.dumps(list(PLAYBACK_RATES)))
 
 
+MIC_ELEM_ID = "pftt-mic"
+
+# Asks for the microphone before Gradio's recorder does, and says why it failed.
+#
+# Gradio's recorder throws away the browser's refusal, so a blocked microphone made the
+# Record button do nothing, without a word. A phone browser (Firefox on Android) can
+# also refuse without asking, e.g. when the phone denies the browser app the microphone.
+# So the first tap on Record asks for the microphone here, straight from the tap: on
+# success the tap is passed on to Gradio, on failure the reason is shown under the
+# recorder. Failures in Gradio's own request (logged as "Error accessing the
+# microphone") are shown too.
+MIC_PERMISSION_SCRIPT = """
+<script>
+(() => {
+  const MIC_ID = %s;
+  let granted = false, passing = false;
+  const advice = (name) => {
+    switch (name) {
+      case "NotAllowedError": case "SecurityError":
+        return "The microphone is blocked for this page. Allow it in the site's " +
+          "permissions (the icon left of the address), check in the phone's settings " +
+          "that the browser app may use the microphone, then reload the page.";
+      case "NotFoundError": case "OverconstrainedError":
+        return "The browser found no microphone. Check in the phone's settings that " +
+          "the browser app may use the microphone, then reload the page.";
+      case "NotReadableError": case "AbortError":
+        return "The microphone could not be started. Close other apps that may be " +
+          "using it (a call, a voice recorder) and try again.";
+      default:
+        return "The microphone could not be started.";
+    }
+  };
+  const show = (text) => {
+    const root = document.getElementById(MIC_ID);
+    if (!root) return;
+    let note = root.querySelector(".pftt-mic-error");
+    if (!text) { note?.remove(); return; }
+    if (!note) {
+      note = document.createElement("div");
+      note.className = "pftt-mic-error";
+      note.setAttribute("role", "alert");
+      root.appendChild(note);
+    }
+    note.textContent = text;
+  };
+  const showError = (err) => {
+    const name = err && err.name ? err.name : "";
+    const msg = err && err.message ? err.message : String(err || "");
+    show(advice(name) + (name || msg ? ` (${[name, msg].filter(Boolean).join(": ")})` : ""));
+  };
+  document.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest && ev.target.closest(`#${MIC_ID} .record-button`);
+    if (!btn || granted || passing) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    if (!window.isSecureContext || !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia) {
+      show("This browser gives the page no microphone. Open the https link in Chrome, " +
+        "Firefox or Safari itself, not in a chat app's built-in browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+    } catch (err) {
+      showError(err);
+      return;
+    }
+    granted = true;
+    show("");
+    if (btn.isConnected) {
+      passing = true;
+      try { btn.click(); } finally { passing = false; }
+    }
+  }, true);
+  window.addEventListener("unhandledrejection", (ev) => {
+    const r = ev.reason;
+    const msg = r && r.message ? r.message : String(r || "");
+    if (!/microphone/i.test(msg)) return;
+    const m = /: (\\w+Error)\\b/.exec(msg);
+    showError({ name: m ? m[1] : "", message: msg });
+  });
+})();
+</script>
+""" % json.dumps(MIC_ELEM_ID)
+
+
 def speed_buttons_html() -> str:
     """The playback-speed buttons shown under a player; `SPEED_SCRIPT` makes them work."""
     buttons = "".join(
@@ -122,7 +209,7 @@ def appearance() -> dict[str, str]:
     """The page CSS and `<head>` additions."""
     return {
         "css": load_package_text("ui/styles.css"),
-        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT + SPEED_SCRIPT,
+        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT + SPEED_SCRIPT + MIC_PERMISSION_SCRIPT,
     }
 
 

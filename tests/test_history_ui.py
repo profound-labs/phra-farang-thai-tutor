@@ -134,3 +134,13 @@ def test_speed_buttons_and_script_are_on_the_page():
     assert PLAYBACK_RATES == (0.25, 0.5, 1.0)
     head = appearance()["head"]
     assert "HTMLMediaElement.prototype.play" in head and "localStorage" in head
+
+
+def test_microphone_script_is_on_the_page():
+    from phra_farang_thai_tutor.ui import MIC_ELEM_ID, appearance
+
+    look = appearance()
+    assert "getUserMedia" in look["head"] and "unhandledrejection" in look["head"]
+    assert f'"{MIC_ELEM_ID}"' in look["head"]
+    assert ".pftt-mic-error" in look["css"]
+    assert f"#{MIC_ELEM_ID} select.mic-select:disabled" in look["css"]

@@ -286,3 +286,22 @@ button.playback[aria-label^="Adjust playback speed"] {
   color: var(--button-primary-text-color, white);
 }
 
+
+/* The recorder's microphone error (see MIC_PERMISSION_SCRIPT in ui/__init__.py). */
+.pftt-mic-error {
+  margin: 0.4em 0.6em 0.6em;
+  padding: 0.4em 0.6em;
+  border-radius: 6px;
+  font-size: 0.85em;
+  line-height: 1.4;
+  background: rgba(220, 40, 40, 0.12);
+  border: 1px solid rgba(220, 40, 40, 0.5);
+  user-select: text;
+}
+
+/* Gradio's microphone picker is empty until the page may use the microphone (phones hide
+   the devices until then) and is not refilled afterwards, so it says "No microphone
+   found" even when recording works. Hide it while it is empty (it is disabled then). */
+#pftt-mic select.mic-select:disabled {
+  display: none;
+}
