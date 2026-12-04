@@ -3,7 +3,8 @@
 `VocabularyHandlers` holds the logic without Gradio components, so it can be tested with a
 temporary `Storage` and a fake TTS. `build_vocabulary_tab` lays out the tab. Saving and
 playing use the TTS model and voice chosen in Settings; the export panel, hidden until the
-"Export" button is clicked, has its own TTS model, voice and speed.
+"Export" button is clicked, has its own TTS model, voice and speed, and the inline CSS
+of the Anki cards' parts (shared with the Generate tab and kept as a preference).
 """
 
 from __future__ import annotations
@@ -16,7 +17,11 @@ import gradio as gr
 
 from phra_farang_thai_tutor import settings
 from phra_farang_thai_tutor.export import export_apkg, export_csv, export_path
-from phra_farang_thai_tutor.ui.practice import speed_buttons, tts_options
+from phra_farang_thai_tutor.ui.practice import (
+    anki_style_options,
+    speed_buttons,
+    tts_options,
+)
 from phra_farang_thai_tutor.vocab import (
     FORM_FIELDS,
     TABLE_HEADERS,
@@ -79,13 +84,15 @@ class VocabularyHandlers:
         model: str = "",
         voice: str | None = None,
         speed: float = 1.0,
+        styles: dict[str, str] | None = None,
     ) -> tuple[str | None, str, str]:
         """Export to `exports/` as `.apkg` (with audio) or `.csv`.
 
         `scope` is `SCOPE_ALL` or `SCOPE_FILTER` (the table's current filters). The audio
         is spoken with the given TTS model, voice and speed (cached, so a repeat export is
         quick); an entry's stored audio is the fallback if that fails. An entry without
-        stored audio gets it at speed 1.0, as saving it would have. Returns
+        stored audio gets it at speed 1.0, as saving it would have. `styles` is the
+        inline CSS by part for the `.apkg` (the defaults if None). Returns
         `(path, info, warning)`; path is None when nothing was exported.
         """
         if scope == SCOPE_FILTER:
@@ -111,6 +118,7 @@ class VocabularyHandlers:
                     entries, self.service.data_dir, out,
                     audio_resolver=resolver if tts else None,
                     regenerate_audio=True,
+                    styles=styles,
                 )
             else:
                 path, warnings = export_csv(entries, out), []
@@ -189,6 +197,7 @@ class VocabularyHandlers:
 class VocabularyTab:
     refresh: Any  # call as an event handler: `tab.select(**vocab_tab.refresh)`
     handlers: VocabularyHandlers
+    styles_refresh: Any = None  # likewise, for the export's Anki styles
 
 
 def _status(info: str = "", error: str = "") -> str:
@@ -231,6 +240,7 @@ def build_vocabulary_tab(
                 prefs["tts_model"], prefs["voice"], settings.TTS_SPEED_DEFAULT,
                 "Audio speed",
             )
+        export_styles = anki_style_options(practice.handlers.anki_styles)
         with gr.Row():
             apkg_btn = gr.Button("Export .apkg (Anki, with audio)", variant="primary")
             csv_btn = gr.Button("Export CSV")
@@ -392,16 +402,18 @@ def build_vocabulary_tab(
     )
 
     def on_export(kind, scope_value, search_value, tag_value, monastic_value, model,
-                  voice_value, speed_value):
+                  voice_value, speed_value, *style_values):
+        styles = None
         if kind == EXPORT_APKG:
             gr.Info("Exporting … audio is generated first, which can take a while.")
+            styles = practice.handlers.save_anki_styles(export_styles.styles(style_values))
         path, info, warning = handlers.export(
             kind, scope_value, search_value, tag_value, monastic_value, model, voice_value,
-            float(speed_value or 1.0),
+            float(speed_value or 1.0), styles,
         )
         return (path if path else None), _status(info, warning)
 
-    export_inputs = [scope, *filters, *export_tts.inputs]
+    export_inputs = [scope, *filters, *export_tts.inputs, *export_styles.inputs]
     apkg_btn.click(
         lambda *a: on_export(EXPORT_APKG, *a), inputs=export_inputs,
         outputs=[export_file, export_status],
@@ -414,4 +426,5 @@ def build_vocabulary_tab(
     return VocabularyTab(
         refresh={"fn": refresh, "inputs": filters, "outputs": table_outputs, "queue": False},
         handlers=handlers,
+        styles_refresh=export_styles.refresh,
     )

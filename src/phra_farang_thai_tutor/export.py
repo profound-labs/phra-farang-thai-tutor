@@ -130,6 +130,26 @@ def _field(value: Any) -> str:
     return html.escape(str(value or "")).replace("\n", "<br>")
 
 
+def part_styles(styles: dict[str, Any] | None = None) -> dict[str, str]:
+    """The inline CSS for each part (`settings.ANKI_PART_STYLES`' keys). A part missing
+    from `styles` gets its default; whitespace and line breaks are tidied."""
+    result = dict(settings.ANKI_PART_STYLES)
+    for part, value in (styles or {}).items():
+        if part in result and isinstance(value, str):
+            result[part] = " ".join(value.split())
+    return result
+
+
+def _part(value: Any, style: str) -> str:
+    """An escaped field wrapped in a `<div>` with the part's inline CSS. An empty value
+    stays empty, so Anki still skips cards with an empty front and `{{#Field}}` works."""
+    text = _field(value)
+    if not text.strip():
+        return ""
+    attr = f' style="{html.escape(style, quote=True)}"' if style else ""
+    return f"<div{attr}>{text}</div>"
+
+
 def _audio_for(
     entry: dict[str, Any],
     data_dir: str | Path,
@@ -167,13 +187,18 @@ def export_apkg(
     out_path: str | Path,
     audio_resolver: AudioResolver | None = None,
     regenerate_audio: bool = False,
+    styles: dict[str, Any] | None = None,
 ) -> tuple[Path, list[str]]:
     """Write the entries as an Anki package. Returns `(path, warnings)`; an entry whose
     audio can't be found or made is exported without audio and named in the warnings.
 
     With `regenerate_audio`, every entry's audio comes from `audio_resolver` (the stored
-    file is the fallback), so the export can use another voice or speed."""
+    file is the fallback), so the export can use another voice or speed.
+
+    Each text field is wrapped in a `<div>` with its part's inline CSS (`part_styles`)."""
     import genanki
+
+    css = part_styles(styles)
 
     model = build_anki_model()
     deck = genanki.Deck(settings.ANKI_DECK_ID, settings.ANKI_DECK_NAME)
@@ -191,13 +216,13 @@ def export_apkg(
             media.setdefault(audio.name, audio.resolve())
             sound = f"[sound:{audio.name}]"
         fields = [
-            _field(entry.get("thai", "").strip()),
-            _field(entry.get("romanisation")),
-            _field(entry.get("english")),
+            _part(entry.get("thai", "").strip(), css["thai"]),
+            _part(entry.get("romanisation"), css["romanisation"]),
+            _part(entry.get("english"), css["english"]),
             _field(entry.get("part_of_speech")),
             "yes" if entry.get("is_monastic_term") else "",
-            _field(entry.get("example_thai")),
-            _field(entry.get("example_english")),
+            _part(entry.get("example_thai"), css["thai"]),
+            _part(entry.get("example_english"), css["english"]),
             _field(entry.get("tags")),
             sound,
         ]
@@ -278,13 +303,17 @@ def export_generated_apkg(
     cards: list[dict[str, Any]],
     out_path: str | Path,
     deck_name: str = "",
+    styles: dict[str, Any] | None = None,
 ) -> Path:
     """Write the Generate tab's cards as an Anki package.
 
     Each card is a dict with `thai`, `romanisation`, `english` and `audio` (a path or
-    None); empty fields stay empty. Cards without Thai are skipped.
+    None); empty fields stay empty. Cards without Thai are skipped. The text fields are
+    wrapped in `<div>`s with their parts' inline CSS, as in `export_apkg`.
     """
     import genanki
+
+    css = part_styles(styles)
 
     name = (deck_name or "").strip() or settings.GENERATED_DECK_NAME
     model = build_generated_model()
@@ -300,8 +329,12 @@ def export_generated_apkg(
             path = Path(audio)
             media.setdefault(path.name, path.resolve())
             sound = f"[sound:{path.name}]"
-        fields = [_field(thai), _field(card.get("romanisation")), _field(card.get("english")),
-                  sound]
+        fields = [
+            _part(thai, css["thai"]),
+            _part(card.get("romanisation"), css["romanisation"]),
+            _part(card.get("english"), css["english"]),
+            sound,
+        ]
         deck.add_note(genanki.Note(model=model, fields=fields, guid=generated_guid(thai)))
     return _write_package(deck, media, out_path)
 

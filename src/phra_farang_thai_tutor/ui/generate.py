@@ -2,7 +2,8 @@
 
 The transliteration and translation come from the LLM chosen in Settings; the audio from
 the TTS model, voice and speed chosen on this tab. The cards are shown in an editable
-table, and the export reads that table, so a translation can be fixed before exporting.
+table, and the export reads that table, so a translation can be fixed before exporting. The cards' parts get the inline
+CSS set under "Card styles" (shared with the Vocabulary export).
 `GenerateHandlers` holds the logic without Gradio components, for the tests.
 """
 
@@ -23,7 +24,12 @@ from phra_farang_thai_tutor.generate import (
     parse_lines,
 )
 from phra_farang_thai_tutor.llm import generate_json
-from phra_farang_thai_tutor.ui.practice import resolve_model, speed_buttons, tts_options
+from phra_farang_thai_tutor.ui.practice import (
+    anki_style_options,
+    resolve_model,
+    speed_buttons,
+    tts_options,
+)
 
 if TYPE_CHECKING:
     from phra_farang_thai_tutor.config import Config
@@ -126,8 +132,10 @@ class GenerateHandlers:
         tts_model: str,
         voice: str | None,
         speed: float,
+        styles: dict[str, str] | None = None,
     ) -> tuple[str | None, str]:
-        """`(path, status)`; path is None when nothing was exported."""
+        """`(path, status)`; path is None when nothing was exported. `styles` is the
+        inline CSS by part (the defaults if None)."""
         rows = _rows(rows)
         cards, warnings = cards_from_rows(
             rows,
@@ -141,7 +149,7 @@ class GenerateHandlers:
             return None, _status(error="Nothing to export: generate some cards first.")
         try:
             path = export_generated_apkg(
-                cards, export_path(self.config.exports_dir, "apkg"), deck_name
+                cards, export_path(self.config.exports_dir, "apkg"), deck_name, styles
             )
         except Exception as e:  # report, don't crash the UI
             logger.warning("Export failed: %s", e)
@@ -159,9 +167,10 @@ def _rows(value: Any) -> list[list[Any]]:
 
 
 def build_generate_tab(
-    config: Config, tts: TTSManager | None, practice: PracticeTab
+    config: Config, tts: TTSManager | None, practice: PracticeTab, tab: Any = None
 ) -> GenerateHandlers:
-    """Lay out the Generate tab inside the current `gr.Tab` and connect its events."""
+    """Lay out the Generate tab inside the current `gr.Tab` and connect its events.
+    `tab`, that `gr.Tab`, shows the saved Anki styles when it is selected."""
     handlers = GenerateHandlers(config, tts)
     prefs = practice.handlers.preferences()
 
@@ -196,6 +205,9 @@ def build_generate_tab(
     with gr.Row(equal_height=True):
         deck = gr.Textbox(value=settings.GENERATED_DECK_NAME, label="Anki deck", scale=3)
         export_btn = gr.Button("Export .apkg (Anki)", variant="primary", scale=1)
+    export_styles = anki_style_options(practice.handlers.anki_styles)
+    if tab is not None:
+        tab.select(**export_styles.refresh)
     export_status = gr.Markdown("")
     export_file = gr.File(label="Download", interactive=False)
 
@@ -218,13 +230,16 @@ def build_generate_tab(
         on_select, inputs=[table, *audio_opts.inputs], outputs=[player, status]
     )
 
-    def on_export(rows, field_values, deck_name, tts_model, voice, speed):
-        path, message = handlers.export(rows, field_values, deck_name, tts_model, voice, speed)
+    def on_export(rows, field_values, deck_name, tts_model, voice, speed, *style_values):
+        styles = practice.handlers.save_anki_styles(export_styles.styles(style_values))
+        path, message = handlers.export(
+            rows, field_values, deck_name, tts_model, voice, speed, styles
+        )
         return (path if path else None), message
 
     export_btn.click(
         on_export,
-        inputs=[table, fields, deck, *audio_opts.inputs],
+        inputs=[table, fields, deck, *audio_opts.inputs, *export_styles.inputs],
         outputs=[export_file, export_status],
     )
     return handlers

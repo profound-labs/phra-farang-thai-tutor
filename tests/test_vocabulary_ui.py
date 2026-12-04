@@ -205,3 +205,21 @@ def test_export_apkg_falls_back_to_stored_audio(storage, tmp_data_dir):
     tts.fail = "no model"
     path, _info, warning = h.export(EXPORT_APKG, SCOPE_ALL, model="makham", speed=0.5)
     assert path and warning == ""
+
+
+def test_export_apkg_uses_the_styles(handlers, storage, tmp_data_dir, tmp_path):
+    import sqlite3
+    import zipfile
+
+    from phra_farang_thai_tutor.ui.vocabulary import EXPORT_APKG, SCOPE_ALL
+
+    storage.add_vocab({"thai": "สาธุ", "english": "well said"})
+    path, _info, _warning = handlers.export(
+        EXPORT_APKG, SCOPE_ALL, model="makham", styles={"thai": "font-size: 3em"}
+    )
+    with zipfile.ZipFile(path) as z:
+        z.extract("collection.anki2", tmp_path)
+    flds = sqlite3.connect(tmp_path / "collection.anki2").execute(
+        "SELECT flds FROM notes").fetchone()[0].split("\x1f")
+    assert flds[0] == '<div style="font-size: 3em">สาธุ</div>'
+    assert flds[2] == "<div>well said</div>"

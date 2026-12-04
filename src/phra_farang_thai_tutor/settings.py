@@ -118,6 +118,22 @@ ANKI_MODEL_NAME = "Phra Farang Thai"
 GENERATED_ANKI_MODEL_ID = 1590431178
 GENERATED_ANKI_MODEL_NAME = "Phra Farang Thai (generated)"
 GENERATED_DECK_NAME = "Phra Farang Thai::Generated"
+# Each exported field is wrapped in a `<div>` with this inline CSS, by part: the Thai
+# style is used for the Thai and the Thai example, the English style for the English (or
+# translation) and the English example. The export panels can change them, and the
+# changes are kept as a preference; an empty style gives a plain `<div>`. The styles
+# travel with the notes, so they work on any device the deck is synced to, if the font is
+# installed there.
+ANKI_PART_STYLES = {
+    "thai": "font-family: 'Noto Sans Thai Looped', sans-serif;",
+    "romanisation": "",
+    "english": "",
+}
+ANKI_PART_LABELS = {
+    "thai": "Thai CSS",
+    "romanisation": "Romanisation CSS",
+    "english": "English CSS",
+}
 # Lines sent to the LLM per request when glossing a pasted list.
 GENERATE_BATCH_SIZE = 40
 

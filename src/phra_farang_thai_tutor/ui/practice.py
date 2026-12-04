@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import inspect
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import gradio as gr
 
 from phra_farang_thai_tutor import prompts, settings
+from phra_farang_thai_tutor.export import part_styles
 from phra_farang_thai_tutor.llm import LLMError, friendly_error, generate_turn
 from phra_farang_thai_tutor.models import Suggestion
 from phra_farang_thai_tutor.session import (
@@ -174,6 +176,10 @@ PREFERENCE_KEYS = (
 # are moved to "Default" once, when they are first read.
 PREFERENCES_VERSION_KEY = "preferences_version"
 PREFERENCES_VERSION = 2
+
+# The Anki export's per-part inline CSS, kept apart from the Settings above and shared by
+# the Vocabulary and Generate tabs.
+ANKI_STYLES_KEY = "anki_styles"
 
 
 def turn_reply_text(turns: list[dict[str, Any]], index: Any) -> str:
@@ -360,6 +366,25 @@ class PracticeHandlers:
         except Exception as e:
             logger.warning("Resetting preferences failed: %s", e)
         return self.preferences()
+
+    def anki_styles(self) -> dict[str, str]:
+        """The inline CSS for each part of an Anki export: the saved styles, with the
+        default for any part not saved. Never raises."""
+        try:
+            saved = self.storage.get_preferences().get(ANKI_STYLES_KEY)
+        except Exception as e:
+            logger.warning("Reading the Anki styles failed: %s", e)
+            saved = None
+        return part_styles(saved if isinstance(saved, dict) else None)
+
+    def save_anki_styles(self, styles: dict[str, Any]) -> dict[str, str]:
+        """Store the Anki export styles (tidied) and return them. Never raises."""
+        tidied = part_styles(styles)
+        try:
+            self.storage.set_preferences({ANKI_STYLES_KEY: tidied})
+        except Exception as e:
+            logger.warning("Saving the Anki styles failed: %s", e)
+        return tidied
 
     # -- vocabulary --
 
@@ -712,6 +737,59 @@ def tts_options(model: str, voice: str, speed: float, speed_label: str) -> TTSOp
 
     model_dd.input(on_model, inputs=[model_dd], outputs=[voice_dd, note], queue=False)
     return TTSOptions(model_dd, note, voice_dd, speed_sl)
+
+
+@dataclass
+class AnkiStyleOptions:
+    """Text inputs for the inline CSS of each part of an Anki export."""
+
+    boxes: dict[str, Any]
+    # Call as an event handler, `tab.select(**options.refresh)`: shows the saved styles.
+    # Gradio keeps the values the inputs were built with, so without it a reloaded page
+    # would show stale styles, and a change made on one tab would not show on the other.
+    refresh: dict[str, Any]
+
+    @property
+    def inputs(self) -> list[Any]:
+        return list(self.boxes.values())
+
+    def styles(self, values: tuple[Any, ...] | list[Any]) -> dict[str, str]:
+        """The styles from the inputs' values, in `inputs` order."""
+        return dict(zip(self.boxes, (str(v or "") for v in values), strict=True))
+
+
+def anki_style_options(load: Callable[[], dict[str, str]]) -> AnkiStyleOptions:
+    """Lay out an accordion with a text input per part (Thai, romanisation, English) for
+    the inline CSS of the `<div>` each exported field is wrapped in. `load` gives the
+    saved styles (e.g. `PracticeHandlers.anki_styles`)."""
+    styles = load()
+    boxes: dict[str, Any] = {}
+    with gr.Accordion("Card styles (inline CSS)", open=False, elem_classes=["anki-styles"]):
+        gr.Markdown(
+            "Each field is wrapped in a `<div>` with this CSS. The Thai style is also used "
+            "for Thai examples, and the English style for translations and English "
+            "examples. Leave one empty for a plain `<div>`.",
+            elem_classes=["tts-note"],
+        )
+        for part, default in settings.ANKI_PART_STYLES.items():
+            boxes[part] = gr.Textbox(
+                value=styles.get(part, default),
+                label=settings.ANKI_PART_LABELS.get(part, part),
+                placeholder=default or "e.g. font-size: 1.2em; color: #555;",
+                lines=1,
+            )
+        reset = gr.Button("Default styles", size="sm", variant="secondary")
+    def on_refresh() -> tuple[str, ...]:
+        saved = load()
+        return tuple(saved.get(part, "") for part in boxes)
+
+    options = AnkiStyleOptions(
+        boxes, {"fn": on_refresh, "outputs": list(boxes.values()), "queue": False}
+    )
+    reset.click(
+        lambda: tuple(settings.ANKI_PART_STYLES.values()), outputs=options.inputs, queue=False
+    )
+    return options
 
 
 def error_updates(error: str) -> tuple[Any, Any]:

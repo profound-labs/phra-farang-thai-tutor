@@ -597,6 +597,19 @@ def test_preferences_round_trip(tmp_data_dir, seeded):
     assert _handlers(tmp_data_dir, seeded, FakeLLM()).preferences() == values
 
 
+def test_anki_styles_round_trip_and_reset(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    assert h.anki_styles() == settings.ANKI_PART_STYLES
+    saved = h.save_anki_styles({"thai": " font-size: 3em;\n", "english": "", "x": "y"})
+    assert saved == {**settings.ANKI_PART_STYLES, "thai": "font-size: 3em;", "english": ""}
+    assert _handlers(tmp_data_dir, seeded, FakeLLM()).anki_styles() == saved
+    # The Settings' own save leaves them alone; a reset forgets them.
+    h.save_preferences({"autoplay": False})
+    assert h.anki_styles() == saved
+    h.reset_preferences()
+    assert h.anki_styles() == settings.ANKI_PART_STYLES
+
+
 def test_stale_preferences_fall_back(tmp_data_dir, seeded):
     seeded.set_preferences({
         "provider": "typhoon", "model": "gone-model", "asr_method": "nope",

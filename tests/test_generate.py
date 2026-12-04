@@ -200,11 +200,23 @@ def test_export_generated_apkg(tmp_path):
         tmp_path / "out" / "x.apkg", "My deck",
     )
     notes, media, decks = _notes(out, tmp_path)
-    assert notes == [["สาธุ", "sā-thú", "&lt;well&gt;", "[sound:a.wav]"],
-                     ["ข้าว", "", "", ""]]
+    thai = '<div style="font-family: &#x27;Noto Sans Thai Looped&#x27;, sans-serif;">'
+    assert notes == [[f"{thai}สาธุ</div>", "<div>sā-thú</div>", "<div>&lt;well&gt;</div>",
+                      "[sound:a.wav]"],
+                     [f"{thai}ข้าว</div>", "", "", ""]]
     assert list(media.values()) == ["a.wav"]
     assert any(d["name"] == "My deck" and d["id"] == deck_id_for("My deck")
                for d in decks.values())
+
+
+def test_export_generated_apkg_with_styles(tmp_path):
+    out = export_generated_apkg(
+        [{"thai": "สาธุ", "romanisation": "sā-thú", "english": "well said", "audio": None}],
+        tmp_path / "x.apkg", "", {"thai": "", "romanisation": "font-style: italic"},
+    )
+    notes, _media, _decks = _notes(out, tmp_path)
+    assert notes == [["<div>สาธุ</div>", '<div style="font-style: italic">sā-thú</div>',
+                      "<div>well said</div>", ""]]
 
 
 def test_deck_id_is_stable_and_in_range():
@@ -262,3 +274,11 @@ def test_build_ui_has_generate_tab(storage, tmp_data_dir):
     storage.seed_builtin_types(prompts.builtin_conversation_types())
     demo = build_ui(_config(tmp_data_dir), storage=storage, tts=FakeTTS(tmp_data_dir / "a"))
     assert isinstance(demo.generate, GenerateHandlers)
+
+
+def test_handlers_export_uses_the_styles(tmp_data_dir, tmp_path):
+    h = GenerateHandlers(_config(tmp_data_dir), None, FakeLLM())
+    path, _status = h.export([["สาธุ", "", "", ""]], [], "", "makham", None, 1.0,
+                             {"thai": "color: blue"})
+    notes, _media, _decks = _notes(Path(path), tmp_path)
+    assert notes == [['<div style="color: blue">สาธุ</div>', "", "", ""]]

@@ -20,7 +20,10 @@ from phra_farang_thai_tutor.export import (
     export_csv,
     export_path,
     note_guid,
+    part_styles,
 )
+
+THAI_DIV = f'<div style="{settings.ANKI_PART_STYLES["thai"].replace(chr(39), "&#x27;")}">'
 
 
 def _entry(data_dir: Path, thai: str = "บิณฑบาต", audio: bool = True, **extra) -> dict:
@@ -75,7 +78,7 @@ def test_apkg_contains_collection_and_media(tmp_data_dir, tmp_path):
     assert len(notes) == 2
     assert conn.execute("SELECT count(*) FROM cards").fetchone()[0] == 4  # two per note
     by_thai = {flds.split("\x1f")[0]: (guid, flds.split("\x1f"), tags) for guid, flds, tags in notes}
-    guid, fields, tags = by_thai["บิณฑบาต"]
+    guid, fields, tags = by_thai[f"{THAI_DIV}บิณฑบาต</div>"]
     assert fields[-1] == f"[sound:{Path(entries[0]['audio_path']).name}]"
     assert fields[4] == "yes"
     assert "alms_round" in tags.split()
@@ -120,8 +123,29 @@ def test_fields_are_html_escaped(tmp_data_dir, tmp_path):
     entry = _entry(tmp_data_dir, audio=False, english="a <b> & c", example_english="line1\nline2")
     out, _ = export_apkg([entry], tmp_data_dir, tmp_data_dir / "x.apkg")
     fields = _collection(out, tmp_path)[0].execute("SELECT flds FROM notes").fetchone()[0].split("\x1f")
-    assert fields[2] == "a &lt;b&gt; &amp; c"
-    assert fields[6] == "line1<br>line2"
+    assert fields[2] == "<div>a &lt;b&gt; &amp; c</div>"
+    assert fields[6] == "<div>line1<br>line2</div>"
+
+
+def test_fields_are_wrapped_with_part_styles(tmp_data_dir, tmp_path):
+    entry = _entry(tmp_data_dir, audio=False, part_of_speech="noun", example_english="")
+    styles = {"thai": 'font-family: "X";\n font-size: 2em', "english": "color: red;"}
+    out, _ = export_apkg([entry], tmp_data_dir, tmp_data_dir / "x.apkg", styles=styles)
+    fields = _collection(out, tmp_path)[0].execute("SELECT flds FROM notes").fetchone()[0].split("\x1f")
+    thai_div = '<div style="font-family: &quot;X&quot;; font-size: 2em">'
+    assert fields[0] == f"{thai_div}บิณฑบาต</div>"
+    assert fields[1] == "<div>bin-thá-bāt</div>"  # the romanisation default is empty
+    assert fields[2] == '<div style="color: red;">alms round</div>'
+    assert fields[3] == "noun"  # not a styled part
+    assert fields[5] == f"{thai_div}หลวงพ่อออกบิณฑบาต</div>"
+    assert fields[6] == ""  # an empty field stays empty
+
+
+def test_part_styles_fill_in_defaults():
+    assert part_styles(None) == settings.ANKI_PART_STYLES
+    styles = part_styles({"thai": "", "romanisation": "  a: b;\n", "other": "x", "english": 3})
+    assert styles == {"thai": "", "romanisation": "a: b;",
+                      "english": settings.ANKI_PART_STYLES["english"]}
 
 
 def test_anki_tags_have_no_spaces():
