@@ -748,3 +748,23 @@ def test_status_line_is_hidden_until_the_status_button(tmp_data_dir, seeded):
     assert "ⓘ Status" in labels and "Reset to defaults" in labels
     css = load_package_text("ui/styles.css")
     assert f"body:not(.{STATUS_SHOWN_CLASS}) .status-bar" in css
+
+
+def test_suggested_replies_have_record_buttons():
+    from phra_farang_thai_tutor.ui import (
+        MIC_ELEM_ID,
+        SAY_ACTIVE_ATTR,
+        SAY_RECORD_CLASS,
+        SAY_RERECORD_CLASS,
+        SAY_SEND_CLASS,
+        SEND_REC_ELEM_ID,
+        appearance,
+    )
+
+    look = appearance()
+    for name in (MIC_ELEM_ID, SEND_REC_ELEM_ID, SAY_ACTIVE_ATTR, SAY_RECORD_CLASS,
+                 SAY_RERECORD_CLASS, SAY_SEND_CLASS):
+        assert f'"{name}"' in look["head"]
+    for name in (SAY_RECORD_CLASS, SAY_RERECORD_CLASS, SAY_SEND_CLASS):
+        assert f".{name}" in look["css"]
+    assert f"[{SAY_ACTIVE_ATTR}]" in look["css"]

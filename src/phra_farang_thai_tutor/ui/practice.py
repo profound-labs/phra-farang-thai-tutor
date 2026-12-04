@@ -38,7 +38,14 @@ from phra_farang_thai_tutor.tts import (
     dependency_message,
     voice_choices,
 )
-from phra_farang_thai_tutor.ui import MIC_ELEM_ID, speed_buttons_html
+from phra_farang_thai_tutor.ui import (
+    MIC_ELEM_ID,
+    SAY_RECORD_CLASS,
+    SAY_RERECORD_CLASS,
+    SAY_SEND_CLASS,
+    SEND_REC_ELEM_ID,
+    speed_buttons_html,
+)
 from phra_farang_thai_tutor.ui.render import (
     render_chat,
     render_keyword_html,
@@ -919,6 +926,10 @@ def build_practice_tab(
         `gr.render` block. Clicking a suggested reply copies it into `text_box`; without
         one (a past conversation) it plays the phrase.
 
+        With `text_box`, each suggested reply also gets a 🎤 button that starts the
+        conversation's recorder, to read the phrase aloud; the row then shows Re-record
+        and Send instead (SAY_SCRIPT in ui/__init__.py does the work in the browser).
+
         The audio uses this tab's TTS settings. Also used by the History tab.
         """
 
@@ -932,6 +943,21 @@ def build_practice_tab(
         def thai_button(label: str) -> Any:
             return gr.Button(
                 label, size="sm", scale=0, min_width=120, elem_classes=["thai-button"]
+            )
+
+        def say_buttons() -> None:
+            """Record / Re-record / Send for reading a suggested reply aloud. They have
+            no Python handlers: SAY_SCRIPT handles their clicks in the browser."""
+            gr.Button(
+                "🎤", size="sm", scale=0, min_width=50, elem_classes=[SAY_RECORD_CLASS],
+            )
+            gr.Button(
+                "↻ Re-record", size="sm", scale=0, min_width=100,
+                elem_classes=[SAY_RERECORD_CLASS],
+            )
+            gr.Button(
+                "➤ Send", size="sm", scale=0, min_width=80, variant="primary",
+                elem_classes=[SAY_SEND_CLASS],
             )
 
         if result.reply_thai:
@@ -955,7 +981,7 @@ def build_practice_tab(
                             english=correction.corrected_english,
                         ),
                         rom, en,
-                    ))
+                    ), elem_classes=["phrase-text"])
                     keyword_buttons(correction_to_keyword(correction), type_name, errors)
         if result.suggested_replies:
             hint = " (click to use)" if text_box is not None else ""
@@ -963,10 +989,13 @@ def build_practice_tab(
             for suggestion in result.suggested_replies:
                 with gr.Row(elem_classes=["suggestion-row"], equal_height=True):
                     phrase_btn = thai_button(suggestion.thai)
-                    gr.HTML(render_suggestion_html(suggestion, rom, en))
+                    gr.HTML(render_suggestion_html(suggestion, rom, en),
+                            elem_classes=["phrase-text"])
                     play_on(
                         gr.Button("🔊", size="sm", scale=0, min_width=50), suggestion.thai
                     )
+                    if text_box is not None:
+                        say_buttons()
                 if text_box is None:
                     play_on(phrase_btn, suggestion.thai)
                 else:
@@ -977,7 +1006,7 @@ def build_practice_tab(
             gr.Markdown("**Keywords**")
             for keyword in result.keywords:
                 with gr.Row(elem_classes=["keyword-row"], equal_height=True):
-                    gr.HTML(render_keyword_html(keyword, rom, en))
+                    gr.HTML(render_keyword_html(keyword, rom, en), elem_classes=["phrase-text"])
                     keyword_buttons(keyword, type_name, errors)
 
     with gr.Row(equal_height=False, elem_id=PRACTICE_ROW_ID):
@@ -1065,6 +1094,7 @@ def build_practice_tab(
                 )
                 send_rec_btn = gr.Button(
                     "Send recording",
+                    elem_id=SEND_REC_ELEM_ID,
                     variant="primary",
                     interactive=mic_enabled0,
                     scale=1,

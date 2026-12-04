@@ -196,6 +196,92 @@ MIC_PERMISSION_SCRIPT = """
 """ % json.dumps(MIC_ELEM_ID)
 
 
+SEND_REC_ELEM_ID = "pftt-send-rec"
+
+# Classes of a suggested reply's recording buttons (see `turn_panel` in ui/practice.py).
+SAY_RECORD_CLASS = "pftt-say-record"
+SAY_RERECORD_CLASS = "pftt-say-rerecord"
+SAY_SEND_CLASS = "pftt-say-send"
+# Set on the suggestion row whose phrase is being recorded; styles.css then shows its
+# Re-record and Send buttons instead of Record.
+SAY_ACTIVE_ATTR = "data-pftt-rec"
+
+# A suggested reply's 🎤 button: read the phrase aloud and send it as a recording.
+#
+# The buttons drive the conversation's recorder (`MIC_ELEM_ID`) through its own buttons,
+# so recording, the microphone check (MIC_PERMISSION_SCRIPT) and sending
+# (`SEND_REC_ELEM_ID`, which stops a running recording first) work as they do there.
+# - Record: starts the recorder and marks the row, which then shows Re-record and Send.
+# - Re-record: stops the recorder if it is recording, clears the recording, records again.
+# - Send: clicks "Send recording".
+# A new reply re-renders the panel, which puts every row back to Record.
+SAY_SCRIPT = """
+<script>
+(() => {
+  const MIC_ID = %s, SEND_ID = %s, ATTR = %s;
+  const REC = %s, RE = %s, SEND = %s;
+  const visible = (el) => el && el.offsetParent !== null;
+  const mic = () => document.getElementById(MIC_ID);
+  const find = (pred) => {
+    const root = mic();
+    return root ? [...root.querySelectorAll("button")].find((b) => visible(b) && pred(b))
+      : undefined;
+  };
+  const recordButton = () => find((b) => b.classList.contains("record-button"));
+  const stopButton = () => find((b) => /(^|\\s)stop-button(\\s|$)/.test(b.className));
+  const clearButton = () => find((b) =>
+    [b.getAttribute("aria-label"), b.getAttribute("title")].includes("Clear"));
+  const waitFor = async (get, ms = 10000) => {
+    for (let t = 0; t < ms; t += 100) {
+      const el = get();
+      if (el) return el;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return undefined;
+  };
+  const mark = (row) => {
+    document.querySelectorAll(`[${ATTR}]`).forEach((r) => {
+      if (r !== row) r.removeAttribute(ATTR);
+    });
+    row?.setAttribute(ATTR, "");
+  };
+  const noRecorder = () => mic()?.scrollIntoView({ behavior: "smooth", block: "center" });
+  // Stop and throw away any recording, then start a new one.
+  const record = async (row) => {
+    if (stopButton()) {
+      stopButton().click();
+      const clear = await waitFor(clearButton);
+      clear?.click();
+    } else {
+      clearButton()?.click();
+    }
+    const rec = await waitFor(recordButton, 3000);
+    if (!rec) { noRecorder(); return; }
+    mark(row);
+    rec.click();
+  };
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target.closest && ev.target.closest(`.${REC}, .${RE}, .${SEND}`);
+    if (!btn) return;
+    const row = btn.closest(".suggestion-row");
+    if (btn.closest(`.${SEND}`)) {
+      const send = document.getElementById(SEND_ID);
+      if (send && !send.disabled) { send.click(); } else { noRecorder(); }
+      return;
+    }
+    record(row);
+  });
+})();
+</script>
+""" % tuple(
+    json.dumps(v)
+    for v in (
+        MIC_ELEM_ID, SEND_REC_ELEM_ID, SAY_ACTIVE_ATTR,
+        SAY_RECORD_CLASS, SAY_RERECORD_CLASS, SAY_SEND_CLASS,
+    )
+)
+
+
 def speed_buttons_html() -> str:
     """The playback-speed buttons shown under a player; `SPEED_SCRIPT` makes them work."""
     buttons = "".join(
@@ -209,7 +295,8 @@ def appearance() -> dict[str, str]:
     """The page CSS and `<head>` additions."""
     return {
         "css": load_package_text("ui/styles.css"),
-        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT + SPEED_SCRIPT + MIC_PERMISSION_SCRIPT,
+        "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT + SPEED_SCRIPT + MIC_PERMISSION_SCRIPT
+        + SAY_SCRIPT,
     }
 
 
