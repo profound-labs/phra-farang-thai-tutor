@@ -215,6 +215,7 @@ SAY_ACTIVE_ATTR = "data-pftt-rec"
 # - Re-record: stops the recorder if it is recording, clears the recording, records again.
 # - Send: clicks "Send recording".
 # A new reply re-renders the panel, which puts every row back to Record.
+# `window.pfttRecordAgain()` (the "🎤 Record again" button) records without a phrase.
 SAY_SCRIPT = """
 <script>
 (() => {
@@ -260,6 +261,10 @@ SAY_SCRIPT = """
     mark(row);
     rec.click();
   };
+  window.pfttRecordAgain = () => {
+    mic()?.scrollIntoView({ behavior: "smooth", block: "center" });
+    record(null);
+  };
   document.addEventListener("click", (ev) => {
     const btn = ev.target.closest && ev.target.closest(`.${REC}, .${RE}, .${SEND}`);
     if (!btn) return;
@@ -282,6 +287,137 @@ SAY_SCRIPT = """
 )
 
 
+PRACTICE_CHAT_ELEM_ID = "pftt-practice-chat"
+REDO_RECORD_ELEM_ID = "pftt-redo-record"
+REDO_EDIT_ELEM_ID = "pftt-redo-edit"
+
+# "🎤 Record again" and "✎ Edit" under the user's last message in the Practice chat, while
+# it can be taken back: it is the last message, or only the AI's reply follows it. The
+# Chatbot cannot hold Gradio buttons, so these are added to the message's button bar (the
+# copy button's) and click hidden Gradio buttons (`REDO_*_ELEM_ID`, in ui/practice.py),
+# which take the message back. They are put back whenever the chat re-renders.
+REDO_SCRIPT = """
+<script>
+(() => {
+  const CHAT_ID = %s, RECORD_ID = %s, EDIT_ID = %s;
+  const make = () => {
+    const box = document.createElement("div");
+    box.className = "pftt-redo";
+    box.innerHTML =
+      '<button type="button" data-redo="record" title="Take back this reply and record it again">🎤 Record again</button>' +
+      '<button type="button" data-redo="edit" title="Take back this reply and edit its text">✎ Edit</button>';
+    return box;
+  };
+  const target = () => {
+    const chat = document.getElementById(CHAT_ID);
+    if (!chat) return null;
+    const rows = [...chat.querySelectorAll(".message-row")];
+    let i = rows.length - 1;
+    if (i >= 0 && rows[i].classList.contains("bot-row")) i--;
+    if (i < 0 || !rows[i].classList.contains("user-row")) return null;
+    // The button bar under the user's last message is the last right-hand bar.
+    const bars = chat.querySelectorAll(".message-buttons-right");
+    const bar = bars[bars.length - 1];
+    if (bar && rows[i].compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING) {
+      return { el: bar, inside: true };
+    }
+    return { el: rows[i], inside: false };
+  };
+  const update = () => {
+    const t = target();
+    const want = t && (t.inside ? t.el.querySelector(":scope > .pftt-redo")
+      : (t.el.nextElementSibling?.classList.contains("pftt-redo") ? t.el.nextElementSibling : null));
+    document.querySelectorAll(".pftt-redo").forEach((b) => { if (b !== want) b.remove(); });
+    if (!t || want) return;
+    if (t.inside) t.el.appendChild(make()); else t.el.after(make());
+  };
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest(".pftt-redo button[data-redo]");
+    if (!b) return;
+    const id = b.dataset.redo === "record" ? RECORD_ID : EDIT_ID;
+    document.getElementById(id)?.click();
+  });
+  let queued = false;
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; update(); });
+  };
+  const start = () => {
+    update();
+    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
+""" % tuple(json.dumps(v) for v in (PRACTICE_CHAT_ELEM_ID, REDO_RECORD_ELEM_ID, REDO_EDIT_ELEM_ID))
+
+
+# A chat message's "Copy message" button copies the message's text, not its HTML.
+#
+# The messages are HTML (render.py), and Gradio copies a message's content as it is. So
+# the click is caught first, and the message's Thai, romanisation and English are copied
+# one per line; corrections, labels and the 🎤 mark are left out. A message without those
+# parts (an error) is copied as it reads on the page.
+COPY_TEXT_SCRIPT = """
+<script>
+(() => {
+  const LABELS = ["Copy message", "Copied message"];
+  const isCopy = (b) => LABELS.includes(b.getAttribute("aria-label")) ||
+    LABELS.includes(b.getAttribute("title"));
+  // The message a button bar belongs to: its row, or the last row before it.
+  const messageOf = (btn) => {
+    const own = btn.closest(".message-row");
+    if (own) return own;
+    const chat = btn.closest(".practice-chat");
+    let found = null;
+    chat?.querySelectorAll(".message-row").forEach((row) => {
+      if (row.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING) found = row;
+    });
+    return found;
+  };
+  const plainText = (row) => {
+    const parts = [...row.querySelectorAll(".thai, .romanisation, .english")]
+      .filter((el) => !el.closest(".correction"))
+      .map((el) => {
+        const copy = el.cloneNode(true);
+        copy.querySelectorAll(".spoken").forEach((m) => m.remove());
+        return copy.textContent.replace(/\\s+/g, " ").trim();
+      })
+      .filter(Boolean);
+    if (parts.length) return parts.join("\\n");
+    const content = row.querySelector(".prose, .md") || row;
+    return content.innerText.trim();
+  };
+  const write = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+  };
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target.closest && ev.target.closest(".practice-chat button");
+    if (!btn || !isCopy(btn) || !btn.closest(".message-buttons")) return;
+    const row = messageOf(btn);
+    if (!row) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    write(plainText(row));
+    // Gradio's own "copied" tick no longer shows: flash the button instead.
+    btn.classList.add("pftt-copied");
+    setTimeout(() => btn.classList.remove("pftt-copied"), 1200);
+  }, true);
+})();
+</script>
+"""
+
+
 def speed_buttons_html() -> str:
     """The playback-speed buttons shown under a player; `SPEED_SCRIPT` makes them work."""
     buttons = "".join(
@@ -296,7 +432,7 @@ def appearance() -> dict[str, str]:
     return {
         "css": load_package_text("ui/styles.css"),
         "head": FONTS_HEAD + PLAY_BUTTON_SCRIPT + SPEED_SCRIPT + MIC_PERMISSION_SCRIPT
-        + SAY_SCRIPT,
+        + SAY_SCRIPT + REDO_SCRIPT + COPY_TEXT_SCRIPT,
     }
 
 
@@ -346,14 +482,13 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
     blocks_kwargs, launch_extra = _split_appearance(gr)
     with gr.Blocks(title=TITLE, **blocks_kwargs) as demo:
         gr.Markdown(f"# {TITLE}")
+        settings_btn = None
         with gr.Row(equal_height=True, elem_classes=["top-bar"]):
             if storage is not None:
-                from phra_farang_thai_tutor.ui.practice import TOGGLE_SETTINGS_JS
-
-                gr.Button(
+                settings_btn = gr.Button(
                     "☰ Settings", size="sm", scale=0, min_width=110,
                     elem_classes=["settings-toggle"],
-                ).click(None, js=TOGGLE_SETTINGS_JS, queue=False)
+                )
             gr.Button(
                 "ⓘ Status", size="sm", scale=0, min_width=100,
                 elem_classes=["status-toggle"],
@@ -369,6 +504,9 @@ def build_ui(config: Config, storage: Any = None, tts: Any = None) -> gr.Blocks:
                     practice = build_practice_tab(config, storage, tts=tts)
                     demo.practice = practice  # type: ignore[attr-defined]
                     demo.load(**practice.page_load)
+                    demo.load(**practice.settings_load).then(**practice.settings_apply)
+                    if settings_btn is not None:
+                        practice.wire_settings_toggle(settings_btn)
             with gr.Tab("Vocabulary", id="vocabulary") as vocab_tab:
                 practice = getattr(demo, "practice", None)
                 if storage is None or practice is None:

@@ -7,7 +7,9 @@ the components and connects them to the handlers.
 
 from __future__ import annotations
 
+import functools
 import inspect
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,12 +22,14 @@ from phra_farang_thai_tutor.export import part_styles
 from phra_farang_thai_tutor.llm import LLMError, friendly_error, generate_turn
 from phra_farang_thai_tutor.models import Suggestion
 from phra_farang_thai_tutor.session import (
+    NO_TRANSCRIPT,
     SessionState,
     add_word,
     has_unanswered_user_turn,
     send_audio,
     send_text,
     start_conversation,
+    undo_last_reply,
 )
 from phra_farang_thai_tutor.speech import (
     allowed_asr_methods,
@@ -40,6 +44,9 @@ from phra_farang_thai_tutor.tts import (
 )
 from phra_farang_thai_tutor.ui import (
     MIC_ELEM_ID,
+    PRACTICE_CHAT_ELEM_ID,
+    REDO_EDIT_ELEM_ID,
+    REDO_RECORD_ELEM_ID,
     SAY_RECORD_CLASS,
     SAY_RERECORD_CLASS,
     SAY_SEND_CLASS,
@@ -90,10 +97,75 @@ SEND_IF_DEFERRED_JS = """
   return args;
 }
 """
+# The "☰ Settings" button: show or hide the settings column and return whether it is now
+# open, for the hidden `settings_open` checkbox, which is then saved.
 TOGGLE_SETTINGS_JS = f"""
 () => {{
-  document.getElementById("{PRACTICE_ROW_ID}")?.classList.toggle("settings-collapsed");
+  const row = document.getElementById("{PRACTICE_ROW_ID}");
+  if (!row) return true;
+  const open = row.classList.contains("settings-collapsed");
+  row.classList.toggle("settings-collapsed", !open);
+  return open;
 }}
+"""
+# On page load: show or hide the settings column as it was left.
+APPLY_SETTINGS_JS = f"""
+(open) => {{
+  document.getElementById("{PRACTICE_ROW_ID}")
+    ?.classList.toggle("settings-collapsed", open === false);
+}}
+"""
+# After a send: the chat grows with the page, so scroll the page to the top of a new AI
+# reply, with the actions under it. Only when the last reply changed, so stopping a
+# recording without sending, or a failed send, does not move the page.
+SCROLL_TO_REPLY_JS = """
+() => {
+  const CHAT_ID = %s;
+  setTimeout(() => {
+    const rows = document.querySelectorAll(`#${CHAT_ID} .message-row.bot-row`);
+    const last = rows[rows.length - 1];
+    const key = last ? `${rows.length}:${last.textContent}` : "";
+    if (last && key !== window.pfttLastReply) {
+      last.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    window.pfttLastReply = key;
+  }, 150);
+}
+""" % json.dumps(PRACTICE_CHAT_ELEM_ID)
+# The text box under the recorder starts hidden; the ⌨ button shows or hides it (the
+# `text-open` class on the main column, see styles.css).
+PRACTICE_MAIN_ID = "pftt-practice-main"
+TOGGLE_TEXT_JS = f"""
+() => {{
+  const main = document.getElementById("{PRACTICE_MAIN_ID}");
+  if (!main) return;
+  const open = main.classList.toggle("text-open");
+  if (open) setTimeout(() => main.querySelector(".text-row textarea")?.focus(), 50);
+}}
+"""
+SHOW_TEXT_IF_SET_JS = f"""
+(text) => {{
+  if (text && text.trim()) {{
+    document.getElementById("{PRACTICE_MAIN_ID}")?.classList.add("text-open");
+  }}
+}}
+"""
+# "✎ Edit": put the cursor in the text box, where the message's text now is.
+FOCUS_TEXT_JS = f"""
+() => {{
+  document.getElementById("{PRACTICE_MAIN_ID}")?.classList.add("text-open");
+  const box = document.querySelector(".text-row textarea, .text-row input");
+  box?.scrollIntoView({{ behavior: "smooth", block: "center" }});
+  box?.focus();
+}}
+"""
+# "🎤 Record again": start the recorder in the browser (SAY_SCRIPT in ui/__init__.py)
+# while the server takes back the last reply.
+RECORD_AGAIN_JS = """
+(...args) => {
+  window.pfttRecordAgain?.();
+  return args;
+}
 """
 # The Chatbot's per-message feedback button, restyled as a play button (see styles.css).
 PLAY_FEEDBACK = "Like"
@@ -186,6 +258,11 @@ PREFERENCES_VERSION = 2
 # The Anki export's per-part inline CSS, kept apart from the Settings above and shared by
 # the Vocabulary and Generate tabs.
 ANKI_STYLES_KEY = "anki_styles"
+
+# Whether the Practice settings column is open (the "☰ Settings" button). Kept apart from
+# the Settings above, which are saved on every change; "Reset to defaults" forgets it too,
+# and the column it is clicked in stays open, which is the default.
+SETTINGS_OPEN_KEY = "settings_open"
 
 
 def turn_reply_text(turns: list[dict[str, Any]], index: Any) -> str:
@@ -392,6 +469,22 @@ class PracticeHandlers:
             logger.warning("Saving the Anki styles failed: %s", e)
         return tidied
 
+    def settings_open(self) -> bool:
+        """Whether the settings column was left open (open if never toggled). Never raises."""
+        try:
+            value = self.storage.get_preferences().get(SETTINGS_OPEN_KEY)
+        except Exception as e:
+            logger.warning("Reading the settings state failed: %s", e)
+            value = None
+        return value if isinstance(value, bool) else True
+
+    def save_settings_open(self, is_open: Any) -> None:
+        """Remember whether the settings column is open. Never raises."""
+        try:
+            self.storage.set_preferences({SETTINGS_OPEN_KEY: bool(is_open)})
+        except Exception as e:
+            logger.warning("Saving the settings state failed: %s", e)
+
     # -- vocabulary --
 
     def keyword_status(self, keyword: Keyword, conv_type_name: str = "") -> KeywordStatus:
@@ -588,6 +681,38 @@ class PracticeHandlers:
             return kept(self._llm_error(err, provider))
         return TurnOutput(current, render_chat(current.turns, show_rom, show_en), "")
 
+    def redo_last_reply(
+        self,
+        state: SessionState | None,
+        show_rom: bool = True,
+        show_en: bool = True,
+        text: str = "",
+    ) -> TurnOutput:
+        """Take back the user's last message and the reply to it, so it can be said again.
+
+        The message's text goes into the text box, to edit and send, unless the box already
+        has text or the message was a recording without a transcript.
+        """
+        current = state or SessionState()
+
+        def kept(error: str) -> TurnOutput:
+            return TurnOutput(current, render_chat(current.turns, show_rom, show_en), text, error)
+
+        problem = self.conversation_problem(current)
+        if problem:
+            return kept(problem)
+        try:
+            old_text = undo_last_reply(current, self.storage)
+        except ValueError as e:
+            return kept(str(e))
+        except Exception as e:
+            logger.warning("Taking back the last reply failed: %s", e)
+            return kept(f"Taking back the last reply failed: {e}")
+        if old_text == NO_TRANSCRIPT:
+            old_text = ""
+        new_text = text if (text or "").strip() else old_text
+        return TurnOutput(current, render_chat(current.turns, show_rom, show_en), new_text)
+
     def send_audio(
         self,
         audio_path: str | None,
@@ -672,6 +797,11 @@ class PracticeTab:
     play: Any  # `(text, tts_model, voice, speed) -> (player, panel, box)` updates
     generate_speed: Any  # `() -> Slider`: a Generate speed slider tied to `speed`
     page_load: dict[str, Any]  # `demo.load(**tab.page_load)` shows the saved settings
+    # `demo.load(**tab.settings_load).then(**tab.settings_apply)` opens or closes the
+    # settings column as it was left.
+    settings_load: dict[str, Any]
+    settings_apply: dict[str, Any]
+    wire_settings_toggle: Callable[[Any], None]  # for the "☰ Settings" button
     handlers: PracticeHandlers
 
 
@@ -798,6 +928,30 @@ def anki_style_options(load: Callable[[], dict[str, str]]) -> AnkiStyleOptions:
     return options
 
 
+def restart_player(handler: Callable[..., Any], index: int = 0) -> Callable[..., Any]:
+    """Make a play handler play its phrase again on every click.
+
+    The TTS keeps one file per phrase, so playing a phrase again gives the player the same
+    file; the player sees no change and does not play. The wrapped handler first empties
+    the player (output `index`), then sends the file. Handlers that have nothing to play
+    send one update, as before. `functools.wraps` keeps the handler's signature, which
+    Gradio reads to pass `gr.SelectData` / `gr.LikeData`.
+    """
+
+    @functools.wraps(handler)
+    def run(*args: Any, **kwargs: Any):
+        result = handler(*args, **kwargs)
+        outputs = result if isinstance(result, tuple) else (result,)
+        audio = outputs[index]
+        if isinstance(audio, str) and audio:
+            cleared: list[Any] = [gr.update()] * len(outputs)
+            cleared[index] = None
+            yield tuple(cleared) if isinstance(result, tuple) else None
+        yield result
+
+    return run
+
+
 def error_updates(error: str) -> tuple[Any, Any]:
     """Updates for an error panel's `[panel, box]`. Without an error, leave them as they
     are, so an earlier message stays until the user closes it.
@@ -913,6 +1067,10 @@ def build_practice_tab(
         save_btn.click(on_save, inputs=[tts_model, voice], outputs=outputs)
         update_btn.click(on_update, inputs=[tts_model, voice], outputs=outputs)
 
+    def on_redo(session, ver, rom, en, txt):
+        out = handlers.redo_last_reply(session, rom, en, txt)
+        return out.state, out.chat, out.text, ver + 1, *error_updates(out.error)
+
     def turn_panel(
         result: TurnResult,
         rom: bool,
@@ -921,6 +1079,7 @@ def build_practice_tab(
         player: Any,
         errors: list[Any],
         text_box: Any = None,
+        play_reply: bool = True,
     ) -> None:
         """One reply's play buttons, corrections, suggestions and keywords, inside a
         `gr.render` block. Clicking a suggested reply copies it into `text_box`; without
@@ -930,12 +1089,14 @@ def build_practice_tab(
         conversation's recorder, to read the phrase aloud; the row then shows Re-record
         and Send instead (SAY_SCRIPT in ui/__init__.py does the work in the browser).
 
+        `play_reply=False` leaves out "🔊 Play reply" (the chat's ▶ does the same).
+
         The audio uses this tab's TTS settings. Also used by the History tab.
         """
 
         def play_on(button: Any, phrase: str) -> None:
             button.click(
-                lambda m, v, s, t=phrase: play(t, m, v, s),
+                restart_player(lambda m, v, s, t=phrase: play(t, m, v, s)),
                 inputs=[tts_model, voice, speed],
                 outputs=[player, *errors],
             )
@@ -960,29 +1121,11 @@ def build_practice_tab(
                 elem_classes=[SAY_SEND_CLASS],
             )
 
-        if result.reply_thai:
+        if play_reply and result.reply_thai:
             play_on(
                 gr.Button("🔊 Play reply", size="sm", scale=0, min_width=110),
                 result.reply_thai,
             )
-        corrections = [c for c in result.corrections if c.corrected_thai.strip()]
-        if corrections:
-            gr.Markdown("**Corrections**")
-            for correction in corrections:
-                with gr.Row(elem_classes=["suggestion-row"], equal_height=True):
-                    play_on(
-                        thai_button(f"🔊 {correction.corrected_thai}"),
-                        correction.corrected_thai,
-                    )
-                    gr.HTML(render_suggestion_html(
-                        Suggestion(
-                            thai=correction.corrected_thai,
-                            romanisation=correction.corrected_romanisation,
-                            english=correction.corrected_english,
-                        ),
-                        rom, en,
-                    ), elem_classes=["phrase-text"])
-                    keyword_buttons(correction_to_keyword(correction), type_name, errors)
         if result.suggested_replies:
             hint = " (click to use)" if text_box is not None else ""
             gr.Markdown(f"**Suggested replies**{hint}")
@@ -1002,6 +1145,24 @@ def build_practice_tab(
                     phrase_btn.click(
                         lambda t=suggestion.thai: t, outputs=[text_box], queue=False
                     )
+        corrections = [c for c in result.corrections if c.corrected_thai.strip()]
+        if corrections:
+            gr.Markdown("**Corrections**")
+            for correction in corrections:
+                with gr.Row(elem_classes=["suggestion-row"], equal_height=True):
+                    play_on(
+                        thai_button(f"🔊 {correction.corrected_thai}"),
+                        correction.corrected_thai,
+                    )
+                    gr.HTML(render_suggestion_html(
+                        Suggestion(
+                            thai=correction.corrected_thai,
+                            romanisation=correction.corrected_romanisation,
+                            english=correction.corrected_english,
+                        ),
+                        rom, en,
+                    ), elem_classes=["phrase-text"])
+                    keyword_buttons(correction_to_keyword(correction), type_name, errors)
         if result.keywords:
             gr.Markdown("**Keywords**")
             for keyword in result.keywords:
@@ -1060,27 +1221,30 @@ def build_practice_tab(
             show_rom = gr.Checkbox(value=prefs0["show_rom"], label="Show romanisation")
             show_en = gr.Checkbox(value=prefs0["show_en"], label="Show English")
             reset_btn = gr.Button("Reset to defaults", size="sm", variant="secondary")
+            # Whether this column is open: set by TOGGLE_SETTINGS_JS, saved, and applied
+            # on page load (APPLY_SETTINGS_JS). Never shown.
+            settings_open = gr.Checkbox(value=handlers.settings_open(), visible=False)
 
-        with gr.Column(scale=3, min_width=320, elem_classes=["practice-main"]):
+        # "New conversation", the conversation, then what to do next, in reading order:
+        # the recorder and the text box, the suggested replies, the corrections and the
+        # keywords; the player last. The chat grows with its messages (the page scrolls,
+        # not the chat), so the actions follow the latest reply directly. Taking back the
+        # user's last message is done with buttons under it in the chat (REDO_SCRIPT).
+        with gr.Column(scale=3, min_width=320, elem_classes=["practice-main"],
+                       elem_id=PRACTICE_MAIN_ID):
+            new_btn = gr.Button("New conversation", size="sm", elem_classes=["new-conv"])
             chatbot = chat_component(
                 "Conversation",
-                height=520,
-                placeholder="Choose the settings and click **New conversation**. "
-                "The AI will speak first.",
+                elem_id=PRACTICE_CHAT_ELEM_ID,
+                height="auto",
+                min_height=120,
+                placeholder="Click **New conversation** above to begin: the AI speaks "
+                "first. Choose the conversation type, partner and level under "
+                "**☰ Settings**.",
             )
             # Errors stay here until closed, so they can be read and copied.
             error_outputs = build_error_panel()
-            with gr.Row(equal_height=True):
-                text = gr.Textbox(
-                    show_label=False,
-                    placeholder="Type in Thai, English or romanised Thai…",
-                    lines=1,
-                    max_lines=4,
-                    scale=5,
-                    min_width=200,
-                )
-                send_btn = gr.Button("Send", variant="primary", scale=1, min_width=80)
-            with gr.Row(equal_height=True, elem_classes=["mic-row"]):
+            with gr.Row(equal_height=False, elem_classes=["mic-row", "compact-row"]):
                 # The microphone needs localhost or HTTPS (on Colab, the share link).
                 mic = gr.Audio(
                     elem_id=MIC_ELEM_ID,
@@ -1088,40 +1252,50 @@ def build_practice_tab(
                     type="filepath",
                     format="wav",
                     label="Speak Thai",
-                    interactive=mic_enabled0,
-                    scale=5,
-                    min_width=200,
-                )
-                send_rec_btn = gr.Button(
-                    "Send recording",
-                    elem_id=SEND_REC_ELEM_ID,
-                    variant="primary",
+                    show_label=False,
+                    container=False,
                     interactive=mic_enabled0,
                     scale=1,
+                    min_width=160,
+                )
+                send_rec_btn = gr.Button(
+                    "Send ➤",
+                    elem_id=SEND_REC_ELEM_ID,
+                    variant="primary",
+                    size="sm",
+                    interactive=mic_enabled0,
+                    scale=0,
                     min_width=80,
+                )
+                # Shows or hides the text box below (TOGGLE_TEXT_JS); it starts hidden.
+                text_toggle = gr.Button(
+                    "⌨", size="sm", scale=0, min_width=44, elem_classes=["text-toggle"],
                 )
             mic_note = gr.Markdown(
                 mic_reason0, visible=bool(mic_reason0), elem_classes=["tts-note"]
             )
-            new_btn = gr.Button("New conversation")
+            with gr.Row(equal_height=False, elem_classes=["text-row", "compact-row"]):
+                text = gr.Textbox(
+                    show_label=False,
+                    container=False,
+                    placeholder="Or type a reply…",
+                    lines=1,
+                    max_lines=4,
+                    scale=1,
+                    min_width=160,
+                )
+                send_btn = gr.Button(
+                    "Send ➤", variant="primary", size="sm", scale=0, min_width=80
+                )
             # Set by STOP_AND_DEFER_JS / SEND_IF_DEFERRED_JS; never shown.
             rec_flag = gr.Textbox(visible=False)
+            # Clicked by the buttons REDO_SCRIPT puts under the user's last message: take
+            # it back, then record it again or edit its text. Hidden with CSS, not
+            # `visible=False`, which would leave them out of the page.
+            redo_record_btn = gr.Button(elem_id=REDO_RECORD_ELEM_ID, elem_classes=["pftt-hidden"])
+            redo_edit_btn = gr.Button(elem_id=REDO_EDIT_ELEM_ID, elem_classes=["pftt-hidden"])
 
-        # The latest turn's corrections, suggestions and keywords, beside the chat.
-        with gr.Column(scale=2, min_width=280, elem_classes=["latest-turn"]):
-            # One player for every phrase: the new reply (autoplay), suggestions and
-            # corrections. `autoplay` is always on so a play button starts at once; the
-            # Autoplay checkbox decides whether a new reply is sent here automatically.
-            now_playing = gr.Audio(
-                label="Now playing",
-                interactive=False,
-                autoplay=True,
-                elem_classes=["now-playing"],
-            )
-            practice_gen_speed = generate_speed_slider(prefs0["speed"])
-            speed_buttons()
-
-            with gr.Column():
+            with gr.Column(elem_classes=["latest-turn"]):
 
                 @gr.render(inputs=[state, version, show_rom, show_en])
                 def latest_turn_panel(
@@ -1131,21 +1305,33 @@ def build_practice_tab(
                     if result is not None:
                         turn_panel(
                             result, rom, en, conv_type_name(session), now_playing,
-                            error_outputs, text,
+                            error_outputs, text, play_reply=False,
                         )
 
             # A word to add to the keywords above: the AI gives its Thai, romanisation,
             # meaning and an example, then it can be saved like the others.
-            with gr.Row(equal_height=True, elem_classes=["add-word-row"]):
+            with gr.Row(equal_height=False, elem_classes=["add-word-row", "compact-row"]):
                 add_word_text = gr.Textbox(
                     show_label=False,
-                    placeholder="Add a word to the keywords (Thai, English or romanised)…",
+                    container=False,
+                    placeholder="Add a word to the keywords…",
                     lines=1,
-                    scale=4,
+                    scale=1,
                     min_width=160,
                     elem_classes=["thai-input"],
                 )
-                add_word_btn = gr.Button("Add word", scale=1, min_width=90)
+                add_word_btn = gr.Button("Add word", size="sm", scale=0, min_width=90)
+            # One player for every phrase: the new reply (autoplay), suggestions and
+            # corrections. `autoplay` is always on so a play button starts at once; the
+            # Autoplay checkbox decides whether a new reply is sent here automatically.
+            now_playing = gr.Audio(
+                label="Now playing",
+                interactive=False,
+                autoplay=True,
+                elem_classes=["now-playing"],
+            )
+            speed_buttons()
+            practice_gen_speed = generate_speed_slider(prefs0["speed"])
 
     # -- events --
 
@@ -1228,12 +1414,26 @@ def build_practice_tab(
             out.error or tts_error
         ), audio
 
+    scroll_to_reply = {"fn": None, "js": SCROLL_TO_REPLY_JS, "queue": False}
+
+    text_toggle.click(None, js=TOGGLE_TEXT_JS, queue=False)
+    # Text put in the box (a suggested reply, a reply taken back, a failed recording's
+    # transcript) shows the box.
+    text.change(None, inputs=[text], js=SHOW_TEXT_IF_SET_JS, queue=False)
+
+    redo_inputs = [state, version, show_rom, show_en, text]
+    redo_outputs = [state, chatbot, text, version, *error_outputs]
+    redo_record_btn.click(on_redo, inputs=redo_inputs, outputs=redo_outputs,
+                          js=RECORD_AGAIN_JS)
+    redo_edit_btn.click(on_redo, inputs=redo_inputs, outputs=redo_outputs).then(
+        None, js=FOCUS_TEXT_JS, queue=False
+    )
     new_btn.click(
         on_new,
         inputs=[conv_type, partner, level, provider, model, state, version, show_rom,
                 show_en, text, autoplay, tts_model, voice, speed],
         outputs=[state, chatbot, text, version, *error_outputs, now_playing],
-    )
+    ).then(**scroll_to_reply)
 
     def on_send(
         txt, session, prov, mdl, ver, rom, en, auto, tts_model_name, voice_value, speed_value
@@ -1253,8 +1453,8 @@ def build_practice_tab(
         autoplay, tts_model, voice, speed,
     ]
     send_outputs = [state, chatbot, text, version, *error_outputs, now_playing]
-    send_btn.click(on_send, inputs=send_inputs, outputs=send_outputs)
-    text.submit(on_send, inputs=send_inputs, outputs=send_outputs)
+    send_btn.click(on_send, inputs=send_inputs, outputs=send_outputs).then(**scroll_to_reply)
+    text.submit(on_send, inputs=send_inputs, outputs=send_outputs).then(**scroll_to_reply)
 
     def on_send_audio(
         audio_path, session, method, prov, mdl, ver, rom, en, txt,
@@ -1299,11 +1499,11 @@ def build_practice_tab(
     send_rec_btn.click(
         on_send_recording, inputs=send_audio_inputs, outputs=send_audio_outputs,
         js=STOP_AND_DEFER_JS,
-    )
+    ).then(**scroll_to_reply)
     mic.stop_recording(
         on_stop_recording, inputs=send_audio_inputs, outputs=send_audio_outputs,
         js=SEND_IF_DEFERRED_JS,
-    )
+    ).then(**scroll_to_reply)
 
     def on_add_word(word, session, prov, mdl, ver):
         info, error = handlers.add_word(word, session, prov, mdl)
@@ -1325,7 +1525,7 @@ def build_practice_tab(
         return audio, *error_updates(error)
 
     chatbot.select(
-        on_chat_select,
+        restart_player(on_chat_select),
         inputs=[state, tts_model, voice, speed],
         outputs=[now_playing, *error_outputs],
     )
@@ -1339,7 +1539,7 @@ def build_practice_tab(
         return audio, *error_updates(error)
 
     chatbot.like(
-        on_play_message,
+        restart_player(on_play_message),
         inputs=[state, tts_model, voice, speed],
         outputs=[now_playing, *error_outputs],
     )
@@ -1416,6 +1616,16 @@ def build_practice_tab(
     reset_btn.click(on_reset, outputs=preference_outputs, queue=False)
 
     page_load = {"fn": on_page_load, "outputs": preference_outputs, "queue": False}
+    settings_load = {"fn": handlers.settings_open, "outputs": [settings_open], "queue": False}
+    settings_apply = {
+        "fn": None, "inputs": [settings_open], "js": APPLY_SETTINGS_JS, "queue": False,
+    }
+
+    def wire_settings_toggle(button: Any) -> None:
+        """Make `button` show or hide the settings column, and remember which."""
+        button.click(
+            None, outputs=[settings_open], js=TOGGLE_SETTINGS_JS, queue=False
+        ).then(handlers.save_settings_open, inputs=[settings_open], queue=False)
 
     return PracticeTab(
         state=state, version=version, chatbot=chatbot, text=text, conv_type=conv_type,
@@ -1424,5 +1634,6 @@ def build_practice_tab(
         voice=voice, speed=speed, autoplay=autoplay, now_playing=now_playing,
         asr_method=asr_method, mic=mic, error_outputs=error_outputs,
         turn_panel=turn_panel, play=play, generate_speed=new_generate_speed,
-        page_load=page_load, handlers=handlers,
+        page_load=page_load, settings_load=settings_load, settings_apply=settings_apply,
+        wire_settings_toggle=wire_settings_toggle, handlers=handlers,
     )

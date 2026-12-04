@@ -71,6 +71,89 @@
   gap: 0.3em;
 }
 
+/* "🎤 Record again" / "✎ Edit" under the user's last message (REDO_SCRIPT). */
+.pftt-redo {
+  display: inline-flex;
+  gap: 0.35em;
+  margin-left: 0.4em;
+}
+
+/* Gradio's button bar is a block, so the buttons above wrapped under the copy button:
+   put them on its line. */
+.practice-chat .message-buttons:has(> .pftt-redo) {
+  display: flex !important;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.pftt-redo button {
+  padding: 0.1em 0.55em;
+  border-radius: 6px;
+  border: 1px solid var(--border-color-primary);
+  background: var(--button-secondary-background-fill);
+  color: var(--button-secondary-text-color);
+  font-size: 0.8em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pftt-redo button:hover {
+  border-color: var(--color-accent);
+}
+
+/* Hidden Gradio buttons clicked from the browser (the redo buttons above). */
+.pftt-hidden {
+  display: none !important;
+}
+
+/* The recorder and the text box with their Send buttons: one compact line each. */
+.compact-row {
+  align-items: center;
+  gap: 0.5em;
+  flex-wrap: nowrap !important;
+}
+
+.compact-row > button {
+  align-self: center;
+  flex: 0 0 auto !important;
+}
+
+/* The recorder has no Gradio frame (container=False), so its ✕ (clear) button floated
+   apart from Record: give it a light frame of its own that holds both. */
+#pftt-mic {
+  min-height: 0 !important;
+  padding: 0.2em 0.3em !important;
+  border: 1px solid var(--border-color-primary);
+  border-radius: var(--radius-lg);
+  background: var(--block-background-fill);
+}
+
+/* The text box starts hidden; the ⌨ button in the recorder row shows it. */
+#pftt-practice-main:not(.text-open) .text-row {
+  display: none !important;
+}
+
+#pftt-practice-main.text-open .text-toggle {
+  border-color: var(--color-accent);
+}
+
+/* The empty chat's hint: Gradio centres it in a fixed-height chat; this chat grows with
+   its messages, so give the hint room under the "Conversation" label instead. */
+#pftt-practice-chat .placeholder-content {
+  height: auto;
+  padding: 2.4em 1em 1em;
+}
+
+#pftt-practice-chat .placeholder,
+#pftt-practice-chat .placeholder * {
+  background: transparent !important;
+}
+
+.new-conv {
+  align-self: flex-start;
+  width: auto !important;
+}
+
 .suggestion-row,
 .keyword-row {
   align-items: center;
@@ -182,9 +265,8 @@
   display: none !important;
 }
 
-/* Without the settings, the conversation and the latest-turn panel share the width. */
-#pftt-practice-row.settings-collapsed > .practice-main,
-#pftt-practice-row.settings-collapsed > .latest-turn {
+/* Without the settings, the conversation takes the whole width. */
+#pftt-practice-row.settings-collapsed > .practice-main {
   flex: 1 1 0 !important;
 }
 
@@ -339,4 +421,10 @@ button.playback[aria-label^="Adjust playback speed"] {
 .suggestion-row[data-pftt-rec] {
   border-radius: 6px;
   box-shadow: 0 0 0 2px rgba(220, 40, 40, 0.55);
+}
+
+/* A chat message's copy button, just after copying (COPY_TEXT_SCRIPT). */
+.practice-chat button.pftt-copied {
+  color: var(--color-accent) !important;
+  outline: 1px solid var(--color-accent);
 }

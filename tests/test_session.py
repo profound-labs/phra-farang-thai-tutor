@@ -18,12 +18,14 @@ from phra_farang_thai_tutor.session import (
     REPEAT_HINT,
     SessionState,
     add_word,
+    can_redo_last_reply,
     conversation_title,
     load_conversation_state,
     make_turn,
     send_audio,
     send_text,
     start_conversation,
+    undo_last_reply,
 )
 
 
@@ -643,3 +645,63 @@ def test_a_new_reply_is_not_asked_again(storage, conv_type):
     state = _start(storage, conv_type, llm)
     send_text(state, storage, "ครับ", "gemini", "m", KEYS, llm=llm)
     assert len(llm.calls) == 2
+
+
+# --- taking back the last reply --------------------------------------------------------
+
+
+def test_undo_last_reply_restores_the_previous_turn(storage, conv_type):
+    first = _result("สวัสดี", suggested_replies=[Suggestion(thai="สาธุ")])
+    llm = FakeLLM(first, _result("ดีมาก"), _result("ใหม่"))
+    state = _start(storage, conv_type, llm)
+    state = send_text(state, storage, "ผมสบายดี", "gemini", "m", KEYS, llm=llm)
+    assert can_redo_last_reply(state)
+
+    assert undo_last_reply(state, storage) == "ผมสบายดี"
+
+    assert [r["role"] for r in _messages(storage, state)] == ["assistant"]
+    assert [t["role"] for t in state.turns] == ["assistant"]
+    assert [(m.role, m.text) for m in state.history] == [("assistant", "สวัสดี")]
+    assert state.last_turn is state.turns[0]["result"]
+    assert state.last_turn.suggested_replies[0].thai == "สาธุ"
+    assert not can_redo_last_reply(state)
+
+    # The conversation goes on from the opening, as if the reply had never been sent.
+    state = send_text(state, storage, "ขอบคุณครับ", "gemini", "m", KEYS, llm=llm)
+    assert [m.text for m in llm.calls[-1]["history"]] == [prompts.OPENING_INSTRUCTION, "สวัสดี"]
+    assert [r["role"] for r in _messages(storage, state)] == ["assistant", "user", "assistant"]
+
+
+def test_undo_spoken_reply_returns_its_transcript(storage, conv_type):
+    llm = FakeLLM(_result("สวัสดี"), _result("ดีมาก", user_transcript="ผมสบายดี"))
+    state = _start(storage, conv_type, llm)
+    state = _audio(state, storage, llm, ASR_GEMINI)
+    assert undo_last_reply(state, storage) == "ผมสบายดี"
+    assert len(_messages(storage, state)) == 1
+
+
+def test_undo_after_an_error_reply_or_a_failed_request(storage, conv_type):
+    bad = LLMError(kind="bad_response", user_message="Bad JSON.", raw_text="oops")
+    failed = LLMError(kind="rate_limit", user_message="Quota.")
+    llm = FakeLLM(_result("สวัสดี"), bad, failed)
+    state = _start(storage, conv_type, llm)
+
+    state = send_text(state, storage, "หนึ่ง", "gemini", "m", KEYS, llm=llm)
+    assert state.last_turn is None
+    assert undo_last_reply(state, storage) == "หนึ่ง"
+    assert state.last_turn is state.turns[0]["result"]
+
+    with pytest.raises(LLMError):
+        send_text(state, storage, "สอง", "gemini", "m", KEYS, llm=llm)
+    assert can_redo_last_reply(state)
+    assert undo_last_reply(state, storage) == "สอง"
+    assert len(_messages(storage, state)) == 1
+    assert [m.role for m in state.history] == ["assistant"]
+
+
+def test_nothing_to_undo_before_the_user_has_replied(storage, conv_type):
+    state = _start(storage, conv_type, FakeLLM(_result("สวัสดี")))
+    assert not can_redo_last_reply(state)
+    assert not can_redo_last_reply(SessionState())
+    with pytest.raises(ValueError):
+        undo_last_reply(state, storage)

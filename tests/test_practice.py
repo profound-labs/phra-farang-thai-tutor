@@ -768,3 +768,67 @@ def test_suggested_replies_have_record_buttons():
     for name in (SAY_RECORD_CLASS, SAY_RERECORD_CLASS, SAY_SEND_CLASS):
         assert f".{name}" in look["css"]
     assert f"[{SAY_ACTIVE_ATTR}]" in look["css"]
+
+
+# --- taking back the last reply and the settings column ----------------------------------
+
+
+def test_redo_last_reply_puts_the_text_back(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(_result("สวัสดี"), _result("ดีครับ")))
+    state = _new(h, seeded).state
+    state = h.send("เจริญพร", state, "gemini", "gemini-2.5-flash").state
+
+    out = h.redo_last_reply(state)
+    assert out.ok
+    assert out.text == "เจริญพร"
+    assert [m["role"] for m in out.chat] == ["assistant"]
+    assert out.state.last_turn.reply_thai == "สวัสดี"
+
+
+def test_redo_last_reply_keeps_typed_text(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(_result("สวัสดี"), _result("ดีครับ")))
+    state = _new(h, seeded).state
+    state = h.send("เจริญพร", state, "gemini", "gemini-2.5-flash").state
+    assert h.redo_last_reply(state, text="ใหม่").text == "ใหม่"
+
+
+def test_redo_without_a_reply_is_an_error(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM(_result("สวัสดี")))
+    out = h.redo_last_reply(_new(h, seeded).state)
+    assert not out.ok
+    assert len(out.chat) == 1
+
+
+def test_settings_open_is_remembered_apart_from_the_settings(tmp_data_dir, seeded):
+    h = _handlers(tmp_data_dir, seeded, FakeLLM())
+    assert h.settings_open() is True
+    h.save_settings_open(False)
+    assert _handlers(tmp_data_dir, seeded, FakeLLM()).settings_open() is False
+    # “Reset to defaults” is clicked in the open column, which stays open.
+    h.reset_preferences()
+    assert h.settings_open() is True
+
+
+def test_restart_player_empties_the_player_before_playing():
+    import inspect
+
+    import gradio as gr
+
+    from phra_farang_thai_tutor.ui.practice import restart_player
+
+    def handler(text, evt: gr.SelectData):
+        return ("/tmp/a.wav" if text else gr.update()), "error"
+
+    wrapped = restart_player(handler)
+    # Gradio reads the handler's own signature to pass the event data.
+    assert list(inspect.signature(wrapped).parameters) == ["text", "evt"]
+    assert inspect.isgeneratorfunction(wrapped)
+
+    steps = list(wrapped("สาธุ", None))
+    assert [s[0] for s in steps] == [None, "/tmp/a.wav"]
+    assert steps[-1][1] == "error"
+    # Nothing to play: one update, the player left as it is.
+    assert len(list(wrapped("", None))) == 1
+
+    single = restart_player(lambda: "/tmp/b.wav")
+    assert list(single()) == [None, "/tmp/b.wav"]

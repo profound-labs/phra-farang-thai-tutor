@@ -20,6 +20,7 @@ from phra_farang_thai_tutor.ui.practice import (
     chat_component,
     conv_type_name,
     conversation_type_choices,
+    restart_player,
     speed_buttons,
     turn_reply_text,
 )
@@ -336,7 +337,7 @@ def build_history_tab(storage: Storage, practice: PracticeTab, tabs: Any) -> His
         return shown, *practice.play(text, model, voice_value, speed_value)
 
     chatbot.select(
-        on_chat_select, inputs=[viewed, *tts_inputs], outputs=[turn, player, *errors]
+        restart_player(on_chat_select, index=1), inputs=[viewed, *tts_inputs], outputs=[turn, player, *errors]
     )
 
     def on_play_message(session, model, voice_value, speed_value, evt: gr.LikeData):
@@ -344,6 +345,6 @@ def build_history_tab(storage: Storage, practice: PracticeTab, tabs: Any) -> His
         text = turn_reply_text(session.turns if session else [], evt.index)
         return practice.play(text, model, voice_value, speed_value)
 
-    chatbot.like(on_play_message, inputs=[viewed, *tts_inputs], outputs=[player, *errors])
+    chatbot.like(restart_player(on_play_message), inputs=[viewed, *tts_inputs], outputs=[player, *errors])
 
     return HistoryTab(refresh=refresh_event, handlers=handlers)

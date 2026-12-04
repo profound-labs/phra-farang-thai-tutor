@@ -38,6 +38,7 @@ from phra_farang_thai_tutor.llm import generate_json
 from phra_farang_thai_tutor.ui.practice import (
     anki_style_options,
     resolve_model,
+    restart_player,
     speed_buttons,
     tts_options,
 )
@@ -326,7 +327,7 @@ def build_generate_tab(
         return (path if path else gr.update()), (_status(error=error) if error else gr.update())
 
     table.select(
-        on_select, inputs=[table, *audio_opts.inputs], outputs=[player, status]
+        restart_player(on_select), inputs=[table, *audio_opts.inputs], outputs=[player, status]
     )
 
     def on_export(rows, field_values, deck_name, tts_model, voice, speed, *style_values):

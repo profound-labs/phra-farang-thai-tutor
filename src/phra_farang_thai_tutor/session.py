@@ -268,6 +268,56 @@ def has_unanswered_user_turn(state: SessionState) -> bool:
     return bool(state.turns) and state.turns[-1].get("role") == "user"
 
 
+def _redo_start(state: SessionState) -> int | None:
+    """The index of the user's last turn, if it is the last or is followed only by the
+    reply to it; otherwise None (nothing to redo, e.g. only the opening)."""
+    i = len(state.turns) - 1
+    if i >= 0 and state.turns[i].get("role") == "assistant":
+        i -= 1
+    if i < 0 or state.turns[i].get("role") != "user":
+        return None
+    return i
+
+
+def can_redo_last_reply(state: SessionState | None) -> bool:
+    """True when the user's last message can be taken back with `undo_last_reply`."""
+    return state is not None and state.conversation_id is not None and (
+        _redo_start(state) is not None
+    )
+
+
+def undo_last_reply(state: SessionState, storage: Storage) -> str:
+    """Take back the user's last message and the AI's reply to it, to say it again.
+
+    Both are deleted from the database, and the AI's previous reply becomes the latest
+    turn again, with its suggestions. Returns the text of the message taken back. Raises
+    `ValueError` when there is nothing to take back.
+    """
+    start = _redo_start(state)
+    if state.conversation_id is None or start is None:
+        raise ValueError("There is no reply of yours to redo.")
+    removed = state.turns[start:]
+    for turn in removed:
+        if turn.get("message_id") is not None:
+            storage.delete_message(turn["message_id"])
+    del state.turns[start:]
+
+    # The history and the latest reply follow from the turns that are left: user turns
+    # and parsed replies are in the history, error turns are not.
+    state.history = []
+    state.last_turn = None
+    for turn in state.turns:
+        result = turn.get("result")
+        if turn.get("role") == "user":
+            state.history.append(ChatMessage(role="user", text=turn.get("text") or ""))
+        elif isinstance(result, TurnResult):
+            state.history.append(ChatMessage(role="assistant", text=result.reply_thai))
+    last = state.turns[-1] if state.turns else None
+    if last is not None and isinstance(last.get("result"), TurnResult):
+        state.last_turn = last["result"]
+    return (removed[0].get("text") or "").strip()
+
+
 def _is_retry(state: SessionState, text: str) -> bool:
     return (
         has_unanswered_user_turn(state)

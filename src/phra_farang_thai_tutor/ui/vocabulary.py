@@ -19,6 +19,7 @@ from phra_farang_thai_tutor import settings
 from phra_farang_thai_tutor.export import export_apkg, export_csv, export_path
 from phra_farang_thai_tutor.ui.practice import (
     anki_style_options,
+    restart_player,
     speed_buttons,
     tts_options,
 )
@@ -389,7 +390,7 @@ def build_vocabulary_tab(
         return (path if path else gr.update()), (_status(error=error) if error else gr.update())
 
     play_btn.click(
-        on_play, inputs=[selected, *tts_inputs, *form_inputs], outputs=[player, status]
+        restart_player(on_play), inputs=[selected, *tts_inputs, *form_inputs], outputs=[player, status]
     )
 
     def on_toggle_export(shown):
