@@ -101,13 +101,14 @@ def test_parse_lines_trims_and_drops_blanks_and_repeats():
 def test_parse_lines_splits_lines_joined_with_padding_spaces():
     # A terminal copy (Emacs in Termux) joins screen lines padded with spaces.
     text = "สวัสดี ครับ" + " " * 30 + "ขอโอกาส ..." + " " * 31 + "กราบ   \nพระอาจารย์"
-    assert parse_lines(text) == ["สวัสดี ครับ", "ขอโอกาส ...", "กราบ", "พระอาจารย์"]
+    assert parse_lines(text, 2) == ["สวัสดี ครับ", "ขอโอกาส ...", "กราบ", "พระอาจารย์"]
     # Single spaces between words stay.
-    assert parse_lines("ผม สิบห้า พรรษา ครับ") == ["ผม สิบห้า พรรษา ครับ"]
+    assert parse_lines("ผม สิบห้า พรรษา ครับ", 2) == ["ผม สิบห้า พรรษา ครับ"]
 
 
 def test_parse_lines_space_split_can_be_set_or_turned_off():
     text = "สาธุ  ข้าว" + " " * 4 + "น้ำ"
+    assert parse_lines(text) == [text]  # off by default
     assert parse_lines(text, None) == [text]
     assert parse_lines(text, 0) == [text]
     assert parse_lines(text, 4) == ["สาธุ  ข้าว", "น้ำ"]

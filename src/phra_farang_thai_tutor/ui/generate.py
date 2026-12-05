@@ -122,7 +122,7 @@ class GenerateHandlers:
         speed: float,
         rows: Any = None,
         replace: bool = False,
-        split_spaces: int | None = SPLIT_SPACES_DEFAULT,
+        split_spaces: int | None = None,
     ) -> tuple[list[list[str]], str]:
         """`(table rows, status)` for the pasted lines or, when none are pasted, the
         table's rows (an uploaded file, or cards made before): their empty cells of the
@@ -276,7 +276,7 @@ def build_generate_tab(
     )
     with gr.Row(equal_height=True):
         split = gr.Checkbox(
-            value=True,
+            value=False,
             label="Split lines on runs of spaces",
             info="For text copied from a terminal, which can join lines padded with "
             "spaces.",
@@ -288,6 +288,7 @@ def build_generate_tab(
             precision=0,
             step=1,
             label="Spaces that end a line",
+            interactive=False,
             scale=1,
         )
     split.change(lambda on: gr.update(interactive=bool(on)), inputs=[split],

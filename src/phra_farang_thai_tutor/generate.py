@@ -184,11 +184,11 @@ SPLIT_SPACES_DEFAULT = 2
 SPLIT_SPACES_MIN = 2
 
 
-def parse_lines(text: str, split_spaces: int | None = SPLIT_SPACES_DEFAULT) -> list[str]:
+def parse_lines(text: str, split_spaces: int | None = None) -> list[str]:
     """The non-empty lines, trimmed and NFC-normalised, without repeats, in order.
 
     A run of `split_spaces` or more spaces splits a line, as it does in terminal
-    copies; None or 0 turns that off. Fewer than 2 counts as 2, so that the single
+    copies; None or 0 (the default) turns that off. Fewer than 2 counts as 2, so that the single
     spaces between words never split.
     """
     joined = None
