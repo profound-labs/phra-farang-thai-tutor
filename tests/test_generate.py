@@ -98,6 +98,14 @@ def test_parse_lines_trims_and_drops_blanks_and_repeats():
     assert parse_lines("") == []
 
 
+def test_parse_lines_splits_lines_joined_with_padding_spaces():
+    # A terminal copy (Emacs in Termux) joins screen lines padded with spaces.
+    text = "สวัสดี ครับ" + " " * 30 + "ขอโอกาส ..." + " " * 31 + "กราบ   \nพระอาจารย์"
+    assert parse_lines(text) == ["สวัสดี ครับ", "ขอโอกาส ...", "กราบ", "พระอาจารย์"]
+    # Single spaces between words stay.
+    assert parse_lines("ผม สิบห้า พรรษา ครับ") == ["ผม สิบห้า พรรษา ครับ"]
+
+
 def test_system_prompt_has_the_romanisation_scheme():
     prompt = gloss_system_prompt(settings.PROVIDER_TYPHOON)
     assert "Ajahn Jayasāro" in prompt and '"items"' in prompt

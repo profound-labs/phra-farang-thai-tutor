@@ -177,15 +177,25 @@ def parse_tsv(text: str) -> TableImport:
     return TableImport(rows, columns, ignored)
 
 
+# Two or more spaces in a row end a line too. Text copied from a terminal (such as
+# Emacs in Termux) can come with its screen lines joined, each padded with spaces to
+# the terminal's width; a phrase only ever has single spaces between its words.
+_JOINED_LINES_RE = re.compile("[ \u00a0]{2,}")
+
+
 def parse_lines(text: str) -> list[str]:
-    """The non-empty lines, trimmed and NFC-normalised, without repeats, in order."""
+    """The non-empty lines, trimmed and NFC-normalised, without repeats, in order.
+
+    A run of two or more spaces splits a line, as it does in terminal copies.
+    """
     seen: set[str] = set()
     lines = []
-    for line in (text or "").splitlines():
-        line = _nfc(line.strip())
-        if line and line not in seen:
-            seen.add(line)
-            lines.append(line)
+    for text_line in (text or "").splitlines():
+        for line in _JOINED_LINES_RE.split(text_line):
+            line = _nfc(line.strip())
+            if line and line not in seen:
+                seen.add(line)
+                lines.append(line)
     return lines
 
 
