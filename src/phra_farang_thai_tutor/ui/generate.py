@@ -25,6 +25,8 @@ from phra_farang_thai_tutor.export import (
     export_path,
 )
 from phra_farang_thai_tutor.generate import (
+    SPLIT_SPACES_DEFAULT,
+    SPLIT_SPACES_MIN,
     TABLE_HEADERS,
     GeneratedCard,
     cards_from_rows,
@@ -120,11 +122,13 @@ class GenerateHandlers:
         speed: float,
         rows: Any = None,
         replace: bool = False,
+        split_spaces: int | None = SPLIT_SPACES_DEFAULT,
     ) -> tuple[list[list[str]], str]:
         """`(table rows, status)` for the pasted lines or, when none are pasted, the
         table's rows (an uploaded file, or cards made before): their empty cells of the
-        fields ticked are filled in, or all of them if `replace`."""
-        lines = parse_lines(text)
+        fields ticked are filled in, or all of them if `replace`. A run of
+        `split_spaces` spaces ends a pasted line too (None: only line breaks do)."""
+        lines = parse_lines(text, split_spaces)
         cards = [GeneratedCard(thai) for thai in lines] or cards_from_table(_rows(rows))
         if not cards:
             return [], _status(error="Paste some Thai words or phrases first, one per "
@@ -232,6 +236,16 @@ class GenerateHandlers:
         return str(path), _status(f"Exported {len(cards)} rows to {path}")
 
 
+def _split_spaces(on: Any, spaces: Any) -> int | None:
+    """How many spaces end a pasted line, from the tab's two controls (None: off)."""
+    if not on:
+        return None
+    try:
+        return max(SPLIT_SPACES_MIN, int(spaces))
+    except (TypeError, ValueError):
+        return SPLIT_SPACES_DEFAULT
+
+
 def _rows(value: Any) -> list[list[Any]]:
     """The Dataframe's value as a list of rows (it may be a pandas DataFrame)."""
     if value is None:
@@ -260,6 +274,24 @@ def build_generate_tab(
         lines=8,
         elem_classes=["thai-input"],
     )
+    with gr.Row(equal_height=True):
+        split = gr.Checkbox(
+            value=True,
+            label="Split lines on runs of spaces",
+            info="For text copied from a terminal, which can join lines padded with "
+            "spaces.",
+            scale=3,
+        )
+        split_spaces = gr.Number(
+            value=SPLIT_SPACES_DEFAULT,
+            minimum=SPLIT_SPACES_MIN,
+            precision=0,
+            step=1,
+            label="Spaces that end a line",
+            scale=1,
+        )
+    split.change(lambda on: gr.update(interactive=bool(on)), inputs=[split],
+                 outputs=[split_spaces])
     upload = gr.File(
         label="…or upload a TSV file (tab-separated: Thai, Transliteration, Translation)",
         file_types=[".tsv", ".txt"],
@@ -308,16 +340,18 @@ def build_generate_tab(
 
     upload.upload(on_upload, inputs=[upload], outputs=[table, status, lines])
 
-    def on_generate(text, rows, field_values, replace_values, provider, model,
-                    tts_model, voice, speed):
+    def on_generate(text, split_on, spaces, rows, field_values, replace_values, provider,
+                    model, tts_model, voice, speed):
         if FIELD_AUDIO in (field_values or []) and tts is not None:
             gr.Info("Generating … the TTS model loads on first use, which can take a while.")
         return handlers.generate(text, field_values, provider, model, tts_model, voice,
-                                 speed, rows=rows, replace=replace_values)
+                                 speed, rows=rows, replace=replace_values,
+                                 split_spaces=_split_spaces(split_on, spaces))
 
     generate_btn.click(
         on_generate,
-        inputs=[lines, table, fields, replace, practice.provider, practice.model,
+        inputs=[lines, split, split_spaces, table, fields, replace, practice.provider,
+                practice.model,
                 *audio_opts.inputs],
         outputs=[table, status],
     )

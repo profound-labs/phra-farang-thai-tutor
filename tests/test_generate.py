@@ -106,6 +106,16 @@ def test_parse_lines_splits_lines_joined_with_padding_spaces():
     assert parse_lines("ผม สิบห้า พรรษา ครับ") == ["ผม สิบห้า พรรษา ครับ"]
 
 
+def test_parse_lines_space_split_can_be_set_or_turned_off():
+    text = "สาธุ  ข้าว" + " " * 4 + "น้ำ"
+    assert parse_lines(text, None) == [text]
+    assert parse_lines(text, 0) == [text]
+    assert parse_lines(text, 4) == ["สาธุ  ข้าว", "น้ำ"]
+    assert parse_lines(text, 5) == [text]
+    # Below 2 counts as 2: single spaces between words never split.
+    assert parse_lines("ผม ครับ", 1) == ["ผม ครับ"]
+
+
 def test_system_prompt_has_the_romanisation_scheme():
     prompt = gloss_system_prompt(settings.PROVIDER_TYPHOON)
     assert "Ajahn Jayasāro" in prompt and '"items"' in prompt
@@ -252,6 +262,13 @@ def test_handlers_generate_and_export(tmp_data_dir):
     path, status = h.export(rows, FIELD_CHOICES, "", "makham", "newvoice_male", 1.0)
     assert path.endswith(".apkg") and Path(path).parent == tmp_data_dir / "exports"
     assert "Exported 2 cards" in status
+    # A run of spaces ends a pasted line, unless that is turned off.
+    rows, _ = h.generate("สาธุ   ข้าว", [], "typhoon", "default", "makham", None, 1.0,
+                         split_spaces=3)
+    assert [r[0] for r in rows] == ["สาธุ", "ข้าว"]
+    rows, _ = h.generate("สาธุ   ข้าว", [], "typhoon", "default", "makham", None, 1.0,
+                         split_spaces=None)
+    assert [r[0] for r in rows] == ["สาธุ   ข้าว"]
 
 
 def test_handlers_need_lines_and_a_key(tmp_data_dir):
