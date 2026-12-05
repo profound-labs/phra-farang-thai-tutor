@@ -193,7 +193,8 @@ exporting; click a row to hear it. Then name the **Anki deck** and click **Expor
 are not added to your vocabulary.
 
 You can also **upload a TSV file** (tab-separated text, UTF-8), such as a word list from a
-spreadsheet or from Anki's *Notes in Plain Text* export. Its rows go straight into the
+spreadsheet or from Anki's *Notes in Plain Text* export, or paste its content under **…or
+paste TSV content** and click **Load into the table**. Its rows go straight into the
 table. A header row naming the columns (*Thai*, *Transliteration*, *Translation*, or
 *Romanisation*, *English*, *Meaning*) says which column is which; other columns are
 ignored. Without a header, the column written in Thai is the Thai and the others are
@@ -201,7 +202,7 @@ taken as Transliteration, then Translation. Then tick what to generate and click
 **Generate**: only the empty cells are filled in, and only those words are sent to the AI.
 Tick **Replace the transliterations and translations already in the table** to generate
 them all again. Generate works on the table whenever the box of pasted words is empty
-(uploading a file empties it), so it also fills in a table you generated earlier.
+(loading a TSV empties it), so it also fills in a table you generated earlier.
 **Export .tsv** saves the table (without audio) to upload again later.
 
 In Anki, the cards have their own note type, *Phra Farang Thai (generated)*, with the fields

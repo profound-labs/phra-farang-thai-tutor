@@ -1,12 +1,12 @@
-"""The Generate tab: paste Thai words or phrases, one per line, or upload a TSV file, and
-make Anki cards.
+"""The Generate tab: paste Thai words or phrases, one per line, or upload or paste a TSV
+file, and make Anki cards.
 
 The transliteration and translation come from the LLM chosen in Settings; the audio from
 the TTS model, voice and speed chosen on this tab. The cards are shown in an editable
 table, and the export reads that table, so a translation can be fixed before exporting.
-An uploaded file fills the table as it is; Generate then fills in the empty cells of the
-fields ticked (or replaces them all, if asked). The cards' parts get the inline CSS set
-under "Card styles" (shared with the Vocabulary export).
+An uploaded or pasted TSV fills the table as it is; Generate then fills in the empty
+cells of the fields ticked (or replaces them all, if asked). The cards' parts get the
+inline CSS set under "Card styles" (shared with the Vocabulary export).
 `GenerateHandlers` holds the logic without Gradio components, for the tests.
 """
 
@@ -101,15 +101,17 @@ class GenerateHandlers:
         except UnicodeDecodeError:
             return None, _status(error=f"{name} is not UTF-8 text. Save it as UTF-8 "
                                  "tab-separated text and upload it again.")
-        imported = parse_tsv(text)
-        if imported.error:
-            return None, _status(error=f"{name}: {imported.error}")
-        info = (f"Loaded {len(imported.rows)} rows from {name} (columns: "
-                f"{', '.join(imported.columns)}). Tick what to generate, then click "
-                "Generate to fill in the empty cells.")
-        warnings = ([f"Ignored the columns: {', '.join(imported.ignored)}"]
-                    if imported.ignored else None)
-        return imported.rows, _status(info, warnings)
+        return _load_tsv_text(text, name, name)
+
+    def load_tsv_text(self, text: str | None) -> tuple[list[list[str]] | None, str]:
+        """`(table rows, status)` for TSV content pasted into the tab, as `load_tsv`."""
+        text = text or ""
+        if not text.strip():
+            return None, _status(error="Paste some TSV content first (tab-separated: "
+                                 "Thai, Transliteration, Translation).")
+        if len(text.encode("utf-8")) > MAX_UPLOAD_BYTES:
+            return None, _status(error="The pasted TSV is too large (over 5 MB).")
+        return _load_tsv_text(text.lstrip("\ufeff"), "the pasted TSV", "Pasted TSV")
 
     def generate(
         self,
@@ -132,7 +134,7 @@ class GenerateHandlers:
         cards = [GeneratedCard(thai) for thai in lines] or cards_from_table(_rows(rows))
         if not cards:
             return [], _status(error="Paste some Thai words or phrases first, one per "
-                               "line, or upload a TSV file.")
+                               "line, or upload or paste a TSV file.")
         fields = list(fields or [])
         want_rom = FIELD_ROMANISATION in fields
         want_en = FIELD_ENGLISH in fields
@@ -236,6 +238,21 @@ class GenerateHandlers:
         return str(path), _status(f"Exported {len(cards)} rows to {path}")
 
 
+def _load_tsv_text(
+    text: str, name: str, error_prefix: str
+) -> tuple[list[list[str]] | None, str]:
+    """`(table rows, status)` for TSV text; `name` says where it came from."""
+    imported = parse_tsv(text)
+    if imported.error:
+        return None, _status(error=f"{error_prefix}: {imported.error}")
+    info = (f"Loaded {len(imported.rows)} rows from {name} (columns: "
+            f"{', '.join(imported.columns)}). Tick what to generate, then click "
+            "Generate to fill in the empty cells.")
+    warnings = ([f"Ignored the columns: {', '.join(imported.ignored)}"]
+                if imported.ignored else None)
+    return imported.rows, _status(info, warnings)
+
+
 def _split_spaces(on: Any, spaces: Any) -> int | None:
     """How many spaces end a pasted line, from the tab's two controls (None: off)."""
     if not on:
@@ -264,8 +281,8 @@ def build_generate_tab(
     prefs = practice.handlers.preferences()
 
     gr.Markdown(
-        "Paste Thai words or phrases, one per line, or upload a TSV file with a Thai "
-        "column (and Transliteration and Translation columns, if you have them). The "
+        "Paste Thai words or phrases, one per line, or upload or paste a TSV file with a "
+        "Thai column (and Transliteration and Translation columns, if you have them). The "
         "transliteration and translation come from the LLM chosen in Settings."
     )
     lines = gr.Textbox(
@@ -299,6 +316,15 @@ def build_generate_tab(
         type="filepath",
         height=90,
     )
+    with gr.Accordion("…or paste TSV content", open=False):
+        tsv_text = gr.Textbox(
+            label="TSV content (tab-separated: Thai, Transliteration, Translation)",
+            placeholder="Thai\tTransliteration\tTranslation\nสาธุ\tsā-thú\twell said",
+            lines=6,
+            max_lines=20,
+            elem_classes=["thai-input"],
+        )
+        load_tsv_btn = gr.Button("Load into the table")
     fields = gr.CheckboxGroup(FIELD_CHOICES, value=FIELD_CHOICES, label="Generate")
     replace = gr.Checkbox(
         value=False,
@@ -336,10 +362,18 @@ def build_generate_tab(
         rows, message = handlers.load_tsv(path)
         if rows is None:
             return gr.update(), message, gr.update()
-        # Clear the pasted lines, so that Generate works on the uploaded rows.
+        # Clear the pasted lines, so that Generate works on the loaded rows.
         return rows, message, ""
 
     upload.upload(on_upload, inputs=[upload], outputs=[table, status, lines])
+
+    def on_paste_tsv(text):
+        rows, message = handlers.load_tsv_text(text)
+        if rows is None:
+            return gr.update(), message, gr.update()
+        return rows, message, ""
+
+    load_tsv_btn.click(on_paste_tsv, inputs=[tsv_text], outputs=[table, status, lines])
 
     def on_generate(text, split_on, spaces, rows, field_values, replace_values, provider,
                     model, tts_model, voice, speed):

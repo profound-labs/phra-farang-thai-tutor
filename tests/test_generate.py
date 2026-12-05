@@ -452,3 +452,15 @@ def test_handlers_bad_uploads(tmp_data_dir, tmp_path):
     no_thai.write_text("a\tb\n", encoding="utf-8")
     rows, status = h.load_tsv(str(no_thai))
     assert rows is None and "No column of Thai" in status
+
+
+def test_handlers_pasted_tsv(tmp_data_dir):
+    h = GenerateHandlers(_config(tmp_data_dir), None, FakeLLM())
+    rows, status = h.load_tsv_text("\ufeffThai\tTranslation\nสาธุ\twell said\nข้าว\t\n")
+    assert rows == [["สาธุ", "", "well said", ""], ["ข้าว", "", "", ""]]
+    assert "Loaded 2 rows from the pasted TSV" in status
+
+    rows, status = h.load_tsv_text("  \n")
+    assert rows is None and "Paste some TSV content first" in status
+    rows, status = h.load_tsv_text("a\tb\n")
+    assert rows is None and "Pasted TSV: No column of Thai" in status
